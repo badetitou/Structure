@@ -7,6 +7,14 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-02
+
+### Changed
+
+- Updated `model-core`, `model-scip` and `model-link` from `0.7` to `0.10.1`,
+  including support for scip-java's typed range encoding and upstream
+  performance improvements.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added
@@ -176,7 +184,8 @@ First public release: a proof of concept, local only.
   GitHub release and, when the store secrets are set, submits it to Firefox
   Add-ons and the Chrome Web Store.
 
-[Unreleased]: https://github.com/badetitou/Structure/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/badetitou/Structure/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/badetitou/Structure/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/badetitou/Structure/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/badetitou/Structure/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/badetitou/Structure/compare/v0.2.1...v0.2.2
