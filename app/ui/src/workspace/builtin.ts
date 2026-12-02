@@ -2,6 +2,7 @@ import type { DockviewApi } from "dockview";
 import DetailsPanel from "$lib/components/DetailsPanel.svelte";
 import DiffPanel from "$lib/components/DiffPanel.svelte";
 import HistorySidebar from "$lib/components/HistorySidebar.svelte";
+import GraphPanel from "$lib/components/GraphPanel.svelte";
 import MatrixPanel from "$lib/components/MatrixPanel.svelte";
 import { git } from "../stores/git.svelte";
 import { shown } from "../stores/shown";
@@ -18,6 +19,14 @@ panels.register({
   display: true,
 });
 panels.register({ id: "details", title: "Details", component: DetailsPanel });
+panels.register({
+  id: "graph",
+  title: "Graph",
+  component: GraphPanel,
+  available: () => shown.matrix !== null,
+  multi: true,
+  display: true,
+});
 panels.register({ id: "history", title: "History", component: HistorySidebar, available: () => git.historyAvailable });
 panels.register({ id: "diff", title: "Diff", component: DiffPanel, available: () => git.diffAvailable });
 

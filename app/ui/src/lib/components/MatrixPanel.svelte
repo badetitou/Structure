@@ -2,18 +2,20 @@
   import { SvelteMap } from "svelte/reactivity";
   import type { MatrixHandle } from "./MatrixView.svelte";
 
-  /** The mounted matrices by panel id ("" outside a panel), for the toolbar's zoom / fit buttons on the active one. */
+  /** Mounted matrix/graph views by panel id, for the toolbar's zoom / fit buttons. */
   export const matrixControl = new SvelteMap<string, MatrixHandle>();
 </script>
 
 <script lang="ts">
   import ImpactBusy from "./ImpactBusy.svelte";
+  import GraphView from "./GraphView.svelte";
   import MatrixView from "./MatrixView.svelte";
   import OverlaySelector from "./OverlaySelector.svelte";
   import { Button } from "$lib/components/ui/button";
   import { HeldMatrix, lensLabel } from "../../lens";
   import { getViewContext } from "../../workspace/context";
 
+  let { graph = false }: { graph?: boolean } = $props();
   // The matrix as a workspace panel: the overlay selector above it (when there is a choice),
   // the matrix covered by the impact progress while one runs. While the next matrix of the
   // panel's lens loads, the last one stays drawn (see `HeldMatrix`), so the open groups and the
@@ -39,7 +41,11 @@
   <OverlaySelector />
   <div class="relative flex min-h-0 min-w-0 flex-1">
     {#if drawn.matrix}
-      <MatrixView bind:this={view} matrix={drawn.matrix} />
+      {#if graph}
+        <GraphView bind:this={view} matrix={drawn.matrix} />
+      {:else}
+        <MatrixView bind:this={view} matrix={drawn.matrix} />
+      {/if}
       {#if drawn.loading}
         <div
           class="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 rounded border bg-card px-2 py-0.5 text-xs text-muted-foreground"

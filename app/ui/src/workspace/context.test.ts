@@ -8,6 +8,7 @@ vi.mock("../api", () => ({
   rulesStamp: vi.fn(),
   impact: vi.fn(),
   cellSymbols: vi.fn(),
+  symbolGraph: vi.fn(),
   lenses: vi.fn(),
   matrix: vi.fn(),
   impactCells: vi.fn(),
@@ -94,6 +95,23 @@ describe("view context, read side", () => {
 });
 
 describe("view context, actions", () => {
+  it("requests real symbols from the displayed generation, snapshot and panel lens", async () => {
+    const ctx = createViewContext();
+    await loaded();
+    const graph = { symbols: [], edges: [], total_symbols: 0, total_edges: 0 };
+    mocked.symbolGraph.mockResolvedValue(graph);
+    await expect(ctx.actions.symbolGraph(2000)).resolves.toBe(graph);
+    expect(mocked.symbolGraph).toHaveBeenLastCalledWith(["/p"], null, 7, "layer-domain", 2000);
+    await ctx.actions.symbolGraph(null);
+    expect(mocked.symbolGraph).toHaveBeenLastCalledWith(["/p"], null, 7, "layer-domain", null);
+    const snap = { ...mx("snapshot"), generation: 9 };
+    mocked.impact.mockResolvedValue(imp({ head: "abc", matrix: snap }));
+    await runImpact("old", "abc");
+    const panel = ctx.forPanel("graph", {}, () => {});
+    await panel.actions.symbolGraph(5000);
+    expect(mocked.symbolGraph).toHaveBeenLastCalledWith(["/p"], "abc", 9, "layer-domain", 5000);
+  });
+
   it("select a cell, page its symbols and keep the drawn view", async () => {
     const ctx = createViewContext();
     await loaded();

@@ -4,6 +4,7 @@
 
 use structure_core::model::{
     CellSymbols, Diff, History, Impact, ImpactedSymbol, LensCells, LensInfo, Matrix, Progress,
+    SymbolGraph,
 };
 use structure_core::pipeline::Options;
 use structure_core::session::Session;
@@ -87,6 +88,31 @@ pub async fn cell_symbols(
             &cells,
             offset,
             limit,
+        )
+    })
+    .await
+}
+
+/// Symbol-level graph of a cached matrix analysis: bounded by `limit`, or
+/// every placed symbol and edge when `all` is true (default false).
+#[tauri::command]
+pub async fn symbol_graph(
+    app: AppHandle,
+    paths: Vec<String>,
+    head: Option<String>,
+    generation: u64,
+    lens: Option<String>,
+    limit: Option<usize>,
+    all: Option<bool>,
+) -> Result<SymbolGraph, String> {
+    with_session(app, move |_, s| {
+        s.symbol_graph(
+            &paths,
+            head.as_deref(),
+            generation,
+            lens.as_deref(),
+            limit,
+            all.unwrap_or(false),
         )
     })
     .await

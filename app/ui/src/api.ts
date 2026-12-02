@@ -30,6 +30,7 @@ import type { LensInfo } from "./generated/LensInfo";
 import type { LineKind } from "./generated/LineKind";
 import type { Progress } from "./generated/Progress";
 import type { Stats } from "./generated/Stats";
+import type { SymbolGraph } from "./generated/SymbolGraph";
 import type { Impact as WireImpact } from "./generated/Impact";
 import type { Matrix as WireMatrix } from "./generated/Matrix";
 import type { Project as ProjectInfo } from "./generated/Project";
@@ -56,6 +57,7 @@ export type {
   LineKind,
   Progress,
   Stats,
+  SymbolGraph,
   ProjectInfo,
 };
 /** Matrix as sent by the backend (docs/api.md): edges grouped by source cell, cells as indices. */
@@ -243,6 +245,8 @@ export interface Capabilities {
    * `Backend.impactCells`. A backend with `Backend.lenses` reports the full list there (asked once
    * a project is loaded); this one is what is known before. */
   lenses: readonly LensInfo[];
+  /** A bounded graph of real symbols and their dependencies. */
+  symbolGraph?: boolean;
 }
 
 /** Where the data comes from: Tauri or samples (default), or a host page (viewer). A method
@@ -271,6 +275,7 @@ export interface Backend {
     limit: number,
     lens?: string,
   ): Promise<CellSymbols>;
+  symbolGraph?(paths: string[], head: string | null, generation: number, lens: string, limit: number | null): Promise<SymbolGraph>;
   /** The lenses offered, the default first (absent: `capabilities.lenses`). */
   lenses?(): Promise<LensInfo[]>;
   /** The matrix of a loaded analysis through a non-default lens. */
@@ -296,6 +301,7 @@ const tauriBackend: Backend = {
     reclassify: true,
     highlightSources: ["git-diff"],
     lenses: DEFAULT_LENSES,
+    symbolGraph: true,
   },
   pickFolder: default_pickFolder,
   analyze: default_analyze,
@@ -303,6 +309,8 @@ const tauriBackend: Backend = {
   rulesStamp: tauri_rulesStamp,
   impact: default_impact,
   cellSymbols: default_cellSymbols,
+  symbolGraph: (paths, head, generation, lens, limit) =>
+    invoke<SymbolGraph>("symbol_graph", { paths, head, generation, lens, limit, all: limit === null }),
   lenses: tauri_lenses,
   matrix: tauri_matrix,
   impactCells: tauri_impactCells,
@@ -319,11 +327,13 @@ const samplesBackend: Backend = {
     reclassify: false,
     highlightSources: ["git-diff"],
     lenses: DEFAULT_LENSES,
+    symbolGraph: true,
   },
   pickFolder: default_pickFolder,
   analyze: default_analyze,
   impact: default_impact,
   cellSymbols: default_cellSymbols,
+  symbolGraph: async () => fetchSample<SymbolGraph>("symbol-graph"),
   history: default_history,
   diff: default_diff,
 };
@@ -357,6 +367,7 @@ export const reclassify: Fn<"reclassify"> = async (...a) => supported("reclassif
 export const rulesStamp: Fn<"rulesStamp"> = async (...a) => supported("rulesStamp")(...a);
 export const impact: Backend["impact"] = (...a) => current.impact(...a);
 export const cellSymbols: Backend["cellSymbols"] = (...a) => current.cellSymbols(...a);
+export const symbolGraph: Fn<"symbolGraph"> = async (...a) => supported("symbolGraph")(...a);
 /** The lenses offered by the current backend (its `lenses` method, else `capabilities.lenses`). */
 export async function lenses(): Promise<readonly LensInfo[]> {
   return current.lenses ? current.lenses() : current.capabilities.lenses;

@@ -37,8 +37,9 @@
     embedded?: boolean;
   } = $props();
 
-  const { lens, overlays: impact, actions } = getViewContext();
+  const { lens, overlays: impact, actions, displays } = getViewContext();
   const options = lens.display;
+  const graphActive = $derived(displays.activeId === "graph" || displays.activeId?.startsWith("graph-") === true);
 
   // Several projects: their names joined; else the project name or folder (none depends on the lens).
   const title = $derived(
@@ -68,8 +69,9 @@
   {@render divider()}
   {@render iconBtn(ZoomOut, "Zoom out", onZoomOut)}
   {@render iconBtn(ZoomIn, "Zoom in", onZoomIn)}
-  {@render iconBtn(Scan, "Fit: show the whole matrix", onFit)}
+  {@render iconBtn(Scan, graphActive ? "Fit: show the whole graph" : "Fit: show the whole matrix", onFit)}
   {@render divider()}
+  {#if !graphActive}
   <ToggleGroup.Root
     type="single"
     variant="outline"
@@ -82,13 +84,14 @@
     <ToggleGroup.Item value="dense" aria-label="Dense view" class="px-2">Dense</ToggleGroup.Item>
     <ToggleGroup.Item value="flame" aria-label="Flame view: deep domains, widths by size" class="px-2">Flame</ToggleGroup.Item>
   </ToggleGroup.Root>
+  {/if}
   {#if lensSelectorVisible(lens.available)}
     <!-- The lens of the active matrix panel: how the backend groups the columns. -->
     <ToggleGroup.Root
       type="single"
       variant="outline"
       size="sm"
-      aria-label="Matrix lens"
+      aria-label={graphActive ? "Graph lens" : "Matrix lens"}
       value={lens.id}
       onValueChange={(v) => v && actions.setLens(v)}
     >
@@ -97,6 +100,7 @@
       {/each}
     </ToggleGroup.Root>
   {/if}
+  {#if !graphActive}
   <Tooltip.Root>
     <Tooltip.Trigger>
       {#snippet child({ props })}
@@ -124,7 +128,8 @@
       onPressedChange={(v) => actions.setAligned(v)}>Align projects</Toggle
     >
   {/if}
-  {#if (lens.matrix?.httpEdges.length ?? 0) > 0}
+  {/if}
+  {#if !graphActive && (lens.matrix?.httpEdges.length ?? 0) > 0}
     <Toggle
       variant="outline"
       size="sm"
@@ -134,7 +139,7 @@
       onPressedChange={(v) => actions.setShowHttp(v)}>HTTP links</Toggle
     >
   {/if}
-  {#if (lens.matrix?.rpcEdges.length ?? 0) > 0}
+  {#if !graphActive && (lens.matrix?.rpcEdges.length ?? 0) > 0}
     <Toggle
       variant="outline"
       size="sm"

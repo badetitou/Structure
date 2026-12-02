@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHANGED, DEFAULT_FILL, edgeKind, edgeStyle, defaultEdgeOpacity, hoverCellPaint, impactCellPaint, impactColor } from "./cellstate";
+import { CHANGED, DEFAULT_FILL, edgeKind, edgeStyle, defaultEdgeOpacity, graphCellPaint, hoverCellPaint, impactCellPaint, impactColor } from "./cellstate";
 import { adjacency, reach } from "./graph";
 
 describe("impactColor", () => {
@@ -46,6 +46,23 @@ describe("hover paint", () => {
     expect(hoverCellPaint("c", h).fill).toBe("var(--both)");
     expect(hoverCellPaint("a", h).fill).toBe("var(--bwd)");
     expect(hoverCellPaint("x", h)).toEqual({ fill: DEFAULT_FILL, opacity: 0.25 });
+  });
+
+  describe("graph impact-distance colours", () => {
+    const hover = hoverOf("a", [e("a", "b"), e("b", "c")]);
+    const distances = { changed: new Set(["a"]), impacted: new Map([["b", 1], ["c", 3], ["d", 9]]) };
+    const category = "var(--lane-2)";
+    it("shows only changed and distance colours, overriding categories and hover reach", () => {
+      expect(graphCellPaint("a", category, hover, distances).fill).toBe(CHANGED);
+      expect(graphCellPaint("b", category, hover, distances).fill).toBe(impactColor(1));
+      expect(graphCellPaint("c", category, hover, distances).fill).toBe(impactColor(3));
+      expect(graphCellPaint("d", category, hover, distances).fill).toBe(impactColor(5));
+      expect(graphCellPaint("unrelated", category, hover, distances)).toEqual({ fill: DEFAULT_FILL, opacity: 0.25 });
+    });
+    it("restores normal category and transitive hover colours when switched off", () => {
+      expect(graphCellPaint("b", category, null, null)).toEqual({ fill: category, opacity: 1 });
+      expect(graphCellPaint("c", category, hover, null).fill).toBe("var(--fwd)");
+    });
   });
   it("kinds the edges by what the hovered cell reaches", () => {
     expect(edgeKind("x", "y", h, null)).toBe("def");

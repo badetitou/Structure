@@ -4,6 +4,7 @@ vi.mock("$lib/components/DetailsPanel.svelte", () => ({ default: {} }));
 vi.mock("$lib/components/DiffPanel.svelte", () => ({ default: {} }));
 vi.mock("$lib/components/HistorySidebar.svelte", () => ({ default: {} }));
 vi.mock("$lib/components/MatrixPanel.svelte", () => ({ default: {} }));
+vi.mock("$lib/components/GraphPanel.svelte", () => ({ default: {} }));
 vi.mock("../stores/shown", () => ({ shown: { matrix: null as unknown } }));
 vi.mock("../stores/git.svelte", () => ({ git: { historyAvailable: false, diffAvailable: false } }));
 
@@ -30,8 +31,10 @@ describe("built-in panels", () => {
   it("show the matrix once loaded and the details always", () => {
     view.matrix = null;
     expect(panels.isAvailable("matrix")).toBe(false);
+    expect(panels.isAvailable("graph")).toBe(false);
     expect(panels.isAvailable("details")).toBe(true);
     view.matrix = {};
     expect(panels.isAvailable("matrix")).toBe(true);
+    expect(panels.isAvailable("graph")).toBe(true);
   });
 });

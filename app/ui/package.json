@@ -1,7 +1,7 @@
 {
   "name": "structure-ui",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,7 +19,10 @@
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "bits-ui": "^2.20.6",
     "clsx": "^2.1.1",
+    "d3-force": "^3.0.0",
     "dockview": "8.7.1",
+    "graphology": "^0.26.0",
+    "graphology-communities-louvain": "^2.0.2",
     "mode-watcher": "^1.1.0",
     "tailwind-merge": "^3.7.0",
     "tailwind-variants": "^3.3.1"
@@ -29,6 +32,7 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@tailwindcss/vite": "^4.3.4",
     "@types/chrome": "^0.3.7",
+    "@types/d3-force": "^3.0.10",
     "svelte": "^5.57.3",
     "svelte-check": "^4.7.8",
     "tailwindcss": "^4.3.4",

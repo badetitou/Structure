@@ -14,6 +14,7 @@ fn main() {
             commands::impact,
             commands::history,
             commands::cell_symbols,
+            commands::symbol_graph,
             commands::lenses,
             commands::matrix,
             commands::impact_cells,

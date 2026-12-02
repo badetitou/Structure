@@ -7,6 +7,27 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
+### Added
+
+- **Graph view** in the Views menu: a Canvas force-directed graph with pan,
+  zoom, fit, keyboard navigation and draggable, pinnable nodes.
+- Desktop graph nodes represent actual symbols, coloured by their matrix
+  position using the existing category palette. **All symbols** removes the
+  response limits; Louvain communities and level of detail keep large graphs
+  navigable while layout and community detection run in Web Workers.
+- **Impact distances** hides category and hover colours, leaving changed
+  symbols and the existing impact-distance ramp, with unaffected nodes dimmed.
+- Double-click an entity to pin its reach colours while moving the pointer;
+  repeat, press Escape, or use **Unpin colours** to release the colour pin.
+- The browser extension and embedded viewer can display the graph using
+  matrix-cell nodes; individual-symbol graphs are currently desktop-only.
+
+### Fixed
+
+- Graph hover highlights transitive reaches and reached-by paths.
+
 ## [0.2.3] - 2026-11-23
 
 ### Changed
@@ -155,7 +176,8 @@ First public release: a proof of concept, local only.
   GitHub release and, when the store secrets are set, submits it to Firefox
   Add-ons and the Chrome Web Store.
 
-[Unreleased]: https://github.com/badetitou/Structure/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/badetitou/Structure/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/badetitou/Structure/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/badetitou/Structure/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/badetitou/Structure/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/badetitou/Structure/compare/v0.2.0...v0.2.1

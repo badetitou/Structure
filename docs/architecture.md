@@ -147,6 +147,22 @@ Cible :
 - options d'affichage (dense, transposé, aligné) par instance de panneau
   (paramètres dockview) et non globales : deux matrices côte à côte possibles — fait (PR 2).
 
+Vue graphe : le panneau `Graph` rend les symboles réels et leurs dépendances
+dirigées, avec la cellule de la lens comme couleur (palette catégorielle existante).
+`Session::symbol_graph` projette l'analyse en cache, avec génération
+et snapshot vérifiés, vers une réponse bornée et des totaux explicites ; l'option
+explicite `all` retire les limites de symboles et d'arêtes.
+Le rendu Canvas et le worker de placement `d3-force` restent côté UI.
+Les communautés Louvain pondérées et dirigées sont calculées dans un worker séparé
+(`graphology-communities-louvain`) sur tout le graphe chargé. Le placement utilise
+Barnes-Hut, sans comparaison de toutes les paires ; déplacer un nœud l'épingle,
+déplacer le fond déplace la caméra. Un front de communautés borné est simulé ;
+le zoom révèle tous ses symboles autour de ces ancres sans les tronquer au
+budget de simulation. Le mode « All » charge tous les symboles placés et leurs
+dépendances ; les limites de rendu restent explicites.
+Les backends sans ce contrat gardent une vue des cellules,
+explicitement annoncée.
+
 ## 5. Highlights (overlays)
 
 Les trois étapes de l'impact — résoudre (ancres → symboles), propager (BFS

@@ -1,11 +1,12 @@
 # Tauri API (UI contract)
 
-The UI talks to the Rust side through ten commands and one event. The
+The UI talks to the Rust side through eleven commands and one event. The
 commands (`app/src-tauri/src/commands.rs`) are thin wrappers over
 `structure_core::session::Session`. JSON field names are snake_case; enums are
 snake_case strings. Rust definitions live in `crates/ir/src/model.rs`,
-`crates/ir/src/ir.rs` and `crates/ir/src/highlight.rs`. Samples: `docs/samples/matrix.json`,
-`docs/samples/impact.json`.
+`crates/ir/src/ir.rs` and `crates/ir/src/highlight.rs`. Samples:
+`docs/samples/matrix.json`, `docs/samples/impact.json` and
+`docs/samples/symbol-graph.json`.
 
 The TypeScript declarations of these types are generated from the Rust ones
 (ts-rs, feature `ts` of `structure-ir`) into `app/ui/src/generated/`, one file
@@ -35,6 +36,10 @@ invoke<Diff>("diff", { path: string, base: string | null, head: string | null })
 invoke<CellSymbols>("cell_symbols", {
   paths: string[], head: string | null, generation: number, lens: string | null,
   cells: string[], offset: number | null, limit: number | null,
+});
+invoke<SymbolGraph>("symbol_graph", {
+  paths: string[], head: string | null, generation: number,
+  lens: string | null, limit: number | null, all?: boolean | null,
 });
 invoke<LensInfo[]>("lenses");
 invoke<Matrix>("matrix", { paths: string[], head: string | null, generation: number, lens: string });
@@ -105,6 +110,27 @@ invoke<LensCells>("impact_cells", {
   commit snapshots (vscode: ~3.5 GB each); snapshots never evict working trees.
   `docs/samples/cell-symbols.json` maps cell ids to their symbols, the data
   the browser-only dev mode serves for `cell_symbols`.
+- `symbol_graph(paths, head, generation, lens, limit, all)`: the placed internal
+  symbols of a cached analysis and their directed symbol-level edges. Every
+  member (methods, constructors and fields included) inherits its top-level
+  symbol's cell in the selected lens; `line` is 1-based. Unplaced symbols,
+  unresolved/external edge endpoints and self-loops are omitted. Duplicate
+  edges between a directed symbol pair are combined into one target with a
+  count; edge indices refer to the returned `symbols` array. Symbol ids are
+  unique: when the frontend emitted two symbols with one id (e.g. Java
+  overloads of the same arity), the one edges resolve to (the last) is kept
+  and counted once. Symbols are
+  sorted top-level first, then by id. `total_symbols` and `total_edges` count
+  the full placed graph before response limits. `limit` defaults to 2000 and
+  is clamped to 10000; returned edges are capped at 50000. The edge count
+  remains available through `total_edges` when either cap truncates the result
+  (it also counts edges whose ends fall outside the returned symbols). With
+  `all = true` (default false) `limit` is ignored and nothing is truncated:
+  every placed symbol and every aggregated directed pair is returned, so
+  `symbols.length == total_symbols` and the targets sum to `total_edges`.
+  Payload then grows with the project (one entry per symbol and per pair).
+  Uses the same cached `paths`, `head`, `generation`, and `lens` validation as
+  `cell_symbols`; an unknown lens or replaced analysis is an error.
 - `lenses()`: the lenses a matrix can be requested in (`LensInfo { id, label }`),
   the default first. A lens is a way of quotienting the graph into cells; rows
   are layers in every lens. `layer-domain` (default) is the matrix `analyze`
@@ -237,6 +263,23 @@ interface CellSymbols {
   offset: number;
   symbols: CellSymbol[]; // at most `limit`, from `offset`
 }
+interface SymbolGraph {
+  symbols: GraphSymbol[];
+  edges: EdgeGroup[]; // indices refer to symbols, not matrix cells
+  total_symbols: number;
+  total_edges: number;
+}
+interface GraphSymbol {
+  id: string;
+  name: string;
+  kind: SymbolKind;
+  file: string;
+  line: number; // 1-based
+  cell: string; // lens-qualified id, e.g. "business:account"
+}
+type SymbolKind =
+  | "class" | "interface" | "enum" | "method"
+  | "constructor" | "field" | "function";
 // Edges refer to cells by index into `Matrix.cells` (a cell id is ~40 bytes,
 // repeated 130 000 times on vscode). `targets` = [[cell index, weight], ...],
 // sorted; no self-loops. The UI expands them to {from, to, weight} with cell ids.

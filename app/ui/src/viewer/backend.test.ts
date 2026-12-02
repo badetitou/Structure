@@ -112,6 +112,7 @@ describe("api backend seam", () => {
       diff: true,
       pickFolder: true,
       reclassify: false,
+      symbolGraph: true,
       highlightSources: ["git-diff"],
       lenses: [{ id: "layer-domain", label: "Layer × domain" }],
     });

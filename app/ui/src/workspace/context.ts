@@ -26,7 +26,7 @@
 // `getViewContext()` and need no props.
 import { getContext, setContext } from "svelte";
 import * as api from "../api";
-import type { Capabilities, Impact, LensInfo, Matrix, Progress } from "../api";
+import type { Capabilities, Impact, LensInfo, Matrix, Progress, SymbolGraph } from "../api";
 import type { SymbolList } from "../cellsymbols";
 import type { ViewCell, ViewMatrix } from "../domaintree";
 import type { Selection } from "../history";
@@ -140,6 +140,8 @@ export interface RulesView {
 
 /** What a view can ask for. */
 export interface ViewActions {
+  /** Real symbols in the displayed analysis, coloured by their cell in this lens. */
+  symbolGraph(limit: number | null): Promise<SymbolGraph>;
   /** Selects a view cell (or none) and lists its symbols. */
   selectCell(cell: ViewCell | null): void;
   /** Next page of the selected cell's symbols. */
@@ -267,6 +269,7 @@ export function createViewContext(): ViewContext {
     },
   };
   const actions: ViewActions = {
+    symbolGraph: (limit) => loadSymbolGraph(lens, limit),
     selectCell: (cell) => selection.select(cell, baseLens()),
     loadMoreSymbols: () => selection.loadSymbols(true),
     publishView: (view) => {
@@ -310,10 +313,12 @@ export function createViewContext(): ViewContext {
     const state = displays.attach(id, params, persist);
     const set = (patch: Partial<PanelDisplay>) => displays.set(patch, id);
     const panelLens = () => resolveLens(state.lens, lenses.available, lenses.known);
+    const panelView = lensOf(displayOf(() => state), panelLens);
     // The shared selection is this panel's: made in its lens, and the panel is the active one.
     const ownsSelection = () => displays.activeId === id && selection.lens === panelLens();
     const panelActions: ViewActions = {
       ...actions,
+      symbolGraph: (limit) => loadSymbolGraph(panelView, limit),
       selectCell: (cell) => selection.select(cell, panelLens()),
       // Each matrix panel draws its own view; the active one's is the shared `selection.view`,
       // and only the active one keeps the shared selection in step with its cells.
@@ -334,9 +339,15 @@ export function createViewContext(): ViewContext {
       setLens: (lens) => set({ lens }),
       retryLens: () => session.retryLens(panelLens()),
     };
-    return make(id, lensOf(displayOf(() => state), panelLens), overlaysOf(panelLens), panelActions);
+    return make(id, panelView, overlaysOf(panelLens), panelActions);
   }
   return make(null, lens, overlays, actions);
+}
+
+async function loadSymbolGraph(lens: LensView, limit: number | null): Promise<SymbolGraph> {
+  const matrix = lens.matrix;
+  if (!matrix) throw new Error("Cannot load symbols while the lens matrix is unavailable");
+  return api.symbolGraph([...lens.paths], lens.head, matrix.generation ?? 0, lens.id, limit);
 }
 
 /** The overlays with their impacts' cells in the lens `lensId` names (the impact store's own

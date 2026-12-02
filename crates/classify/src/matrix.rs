@@ -4,7 +4,8 @@ use crate::layers::Layers;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use structure_ir::ir::{EdgeKind, Graph, protocol};
 use structure_ir::model::{
-    Cell, CellSymbol, CellSymbols, Classification, EdgeGroup, LayerDef, LayerId, Matrix, Stats,
+    Cell, CellSymbol, CellSymbols, Classification, EdgeGroup, GraphSymbol, LayerDef, LayerId,
+    Matrix, Stats, SymbolGraph,
 };
 
 /// Cell id of any symbol (lifted to its top-level symbol first).
@@ -49,22 +50,150 @@ pub(crate) fn id_index(graph: &Graph) -> HashMap<&str, usize> {
 /// Index of every symbol's top-level ancestor (itself when it has no
 /// container); `None` on a container cycle.
 pub(crate) fn top_level_indices(graph: &Graph, by_id: &HashMap<&str, usize>) -> Vec<Option<usize>> {
-    (0..graph.symbols.len())
-        .map(|i| {
-            let mut cur = i;
-            for _ in 0..=graph.symbols.len() {
-                match graph.symbols[cur]
-                    .container
-                    .as_deref()
-                    .and_then(|c| by_id.get(c))
-                {
-                    Some(&p) => cur = p,
-                    None => return Some(cur),
-                }
+    let len = graph.symbols.len();
+    let mut resolved = vec![None; len];
+    let mut done = vec![false; len];
+    let mut seen = vec![usize::MAX; len];
+    let mut path = Vec::new();
+    for start in 0..len {
+        if done[start] {
+            continue;
+        }
+        let token = start;
+        path.clear();
+        let mut cur = start;
+        let root = loop {
+            if done[cur] {
+                break resolved[cur];
             }
-            None
+            if seen[cur] == token {
+                break None;
+            }
+            seen[cur] = token;
+            path.push(cur);
+            match graph.symbols[cur]
+                .container
+                .as_deref()
+                .and_then(|c| by_id.get(c))
+            {
+                Some(&parent) => cur = parent,
+                None => break Some(cur),
+            }
+        };
+        for i in path.drain(..) {
+            resolved[i] = root;
+            done[i] = true;
+        }
+    }
+    resolved
+}
+
+/// Project the placed internal symbols and their directed edges into the
+/// symbol graph wire shape. Limits are applied after counting the full graph.
+pub fn symbol_graph_in(
+    graph: &Graph,
+    cls: &Classification,
+    prefix: &str,
+    symbol_limit: usize,
+    edge_limit: usize,
+) -> SymbolGraph {
+    let by_id = id_index(graph);
+    let top = top_level_indices(graph, &by_id);
+    let cells: Vec<Option<String>> = top
+        .iter()
+        .map(|top_idx| {
+            let top = &graph.symbols[top_idx.as_ref().copied()?];
+            if top.id.starts_with("ext:") {
+                return None;
+            }
+            let placement = cls.placements.get(&top.id)?;
+            Some(prefixed_id(prefix, &placement.layer, &placement.domain))
         })
-        .collect()
+        .collect();
+
+    let mut included: Vec<usize> = graph
+        .symbols
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| {
+            // One node per id: the symbol edges resolve to (`id_index`, last wins).
+            let canonical = by_id.get(s.id.as_str()) == Some(&i);
+            (canonical && cells[i].is_some() && !s.id.starts_with("ext:")).then_some(i)
+        })
+        .collect();
+    included.sort_unstable_by(|&a, &b| {
+        (
+            graph.symbols[a].container.is_some(),
+            graph.symbols[a].id.as_str(),
+        )
+            .cmp(&(
+                graph.symbols[b].container.is_some(),
+                graph.symbols[b].id.as_str(),
+            ))
+    });
+    let total_symbols = included.len();
+    let selected: Vec<usize> = included.into_iter().take(symbol_limit).collect();
+    let mut selected_indices = HashMap::with_capacity(selected.len());
+    let mut symbols = Vec::with_capacity(selected.len());
+    for &i in &selected {
+        let Some(cell) = cells[i].as_ref() else {
+            continue;
+        };
+        let s = &graph.symbols[i];
+        selected_indices.insert(i, symbols.len());
+        symbols.push(GraphSymbol {
+            id: s.id.clone(),
+            name: s.name.clone(),
+            kind: s.kind,
+            file: s.file.clone(),
+            line: s.range.start_line.saturating_add(1),
+            cell: cell.clone(),
+        });
+    }
+
+    let mut counts: BTreeMap<(usize, usize), u32> = BTreeMap::new();
+    for edge in &graph.edges {
+        let (Some(&from), Some(&to)) = (by_id.get(edge.from.as_str()), by_id.get(edge.to.as_str()))
+        else {
+            continue;
+        };
+        if cells[from].is_none()
+            || cells[to].is_none()
+            || graph.symbols[from].id.starts_with("ext:")
+            || graph.symbols[to].id.starts_with("ext:")
+            || from == to
+        {
+            continue;
+        }
+        let weight = counts.entry((from, to)).or_default();
+        *weight = weight.saturating_add(1);
+    }
+    let total_edges = counts.len();
+    let mut groups: BTreeMap<usize, Vec<(usize, u32)>> = BTreeMap::new();
+    let mut returned_edges = 0;
+    for ((from, to), weight) in counts {
+        let (Some(&from), Some(&to)) = (selected_indices.get(&from), selected_indices.get(&to))
+        else {
+            continue;
+        };
+        if returned_edges == edge_limit {
+            break;
+        }
+        groups.entry(from).or_default().push((to, weight));
+        returned_edges += 1;
+    }
+    SymbolGraph {
+        symbols,
+        edges: groups
+            .into_iter()
+            .map(|(from, mut targets)| {
+                targets.sort_unstable_by_key(|(to, _)| *to);
+                EdgeGroup { from, targets }
+            })
+            .collect(),
+        total_symbols,
+        total_edges,
+    }
 }
 
 /// `class_edges` on symbol indices (into `graph.symbols`) as
@@ -511,6 +640,125 @@ mod tests {
         );
         assert_eq!(cell_of(&g, &cls, "Orphan"), None);
         assert_eq!(cell_of(&g, &cls, "ext:x"), None);
+    }
+
+    #[test]
+    fn symbol_graph_keeps_members_and_counts_directed_symbol_edges() {
+        let (mut g, cls) = fixture();
+        g.symbols
+            .iter_mut()
+            .find(|s| s.id == "Svc#m")
+            .unwrap()
+            .range
+            .start_line = 8;
+        g.edges.extend([
+            edge("Ctl#a", "Svc#m", EdgeKind::Uses),
+            edge("Svc#m", "Svc#m", EdgeKind::Call),
+            edge("Orphan", "Svc", EdgeKind::Call),
+            edge("Svc", "Orphan", EdgeKind::Call),
+            edge("Svc#m", "missing", EdgeKind::Call),
+        ]);
+        let out = symbol_graph_in(&g, &cls, "package/", usize::MAX, usize::MAX);
+        assert_eq!(out.total_symbols, 10);
+        assert_eq!(out.symbols.len(), 10);
+        assert_eq!(out.symbols[0].id, "Aaa");
+        let method = out.symbols.iter().find(|s| s.id == "Svc#m").unwrap();
+        assert_eq!(method.kind, SymbolKind::Method);
+        assert_eq!(method.line, 9);
+        assert_eq!(method.cell, "package/business:account");
+        let index = |id: &str| out.symbols.iter().position(|s| s.id == id).unwrap();
+        let edges: Vec<_> = out
+            .edges
+            .iter()
+            .flat_map(|group| {
+                group
+                    .targets
+                    .iter()
+                    .map(move |&(to, weight)| (group.from, to, weight))
+            })
+            .collect();
+        assert!(edges.contains(&(index("Ctl#a"), index("Svc#m"), 2)));
+        assert!(edges.iter().all(|(from, to, _)| from != to));
+        assert!(
+            edges
+                .iter()
+                .all(|(from, to, _)| *from < out.symbols.len() && *to < out.symbols.len())
+        );
+        assert_eq!(out.total_edges, edges.len());
+    }
+
+    #[test]
+    fn symbol_graph_limits_nodes_and_edges_after_counting() {
+        let (g, cls) = fixture();
+        let few = symbol_graph_in(&g, &cls, "", 3, usize::MAX);
+        assert_eq!(few.total_symbols, 10);
+        assert_eq!(
+            few.symbols
+                .iter()
+                .map(|s| s.id.as_str())
+                .collect::<Vec<_>>(),
+            ["Aaa", "Ctl", "Ctl2"]
+        );
+        let bounded = symbol_graph_in(&g, &cls, "", usize::MAX, 1);
+        assert_eq!(bounded.total_edges, 8);
+        assert_eq!(
+            bounded.edges.iter().map(|g| g.targets.len()).sum::<usize>(),
+            1
+        );
+        assert!(bounded.edges.iter().all(|group| {
+            group.from < bounded.symbols.len()
+                && group
+                    .targets
+                    .iter()
+                    .all(|(to, _)| *to < bounded.symbols.len())
+        }));
+    }
+
+    #[test]
+    fn symbol_graph_keeps_one_node_per_duplicate_id() {
+        let (mut g, cls) = fixture();
+        let mut dup = sym("Svc#m", "m", SymbolKind::Method, Some("Svc"), "Other.java");
+        dup.range.start_line = 41;
+        g.symbols.push(dup);
+        let out = symbol_graph_in(&g, &cls, "", usize::MAX, usize::MAX);
+        assert_eq!(out.total_symbols, 10);
+        let ids: BTreeSet<&str> = out.symbols.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids.len(), out.symbols.len());
+        let m = out.symbols.iter().find(|s| s.id == "Svc#m").unwrap();
+        assert_eq!(
+            (m.file.as_str(), m.line),
+            ("Other.java", 42),
+            "last wins, as id_index"
+        );
+        let n = out.symbols.len();
+        assert!(
+            out.edges
+                .iter()
+                .all(|e| e.from < n && e.targets.iter().all(|(t, _)| *t < n))
+        );
+        assert_eq!(
+            out.total_edges,
+            out.edges.iter().map(|e| e.targets.len()).sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn symbol_graph_drops_symbols_in_container_cycles() {
+        let (mut g, cls) = fixture();
+        g.symbols
+            .iter_mut()
+            .find(|s| s.id == "Ctl")
+            .unwrap()
+            .container = Some("Ctl#a".into());
+        let child = g.symbols.iter_mut().find(|s| s.id == "Ctl#a").unwrap();
+        child.container = Some("Ctl".into());
+        let by_id = id_index(&g);
+        let top = top_level_indices(&g, &by_id);
+        assert_eq!(top[by_id["Ctl"]], None);
+        assert_eq!(top[by_id["Ctl#a"]], None);
+        let out = symbol_graph_in(&g, &cls, "", usize::MAX, usize::MAX);
+        assert_eq!(out.total_symbols, 8);
+        assert!(out.symbols.iter().all(|s| s.id != "Ctl" && s.id != "Ctl#a"));
     }
 
     #[test]

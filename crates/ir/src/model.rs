@@ -1,7 +1,7 @@
 //! Matrix, classification and impact output contracts.
 
 use crate::highlight::{Highlight, Role};
-use crate::ir::Language;
+use crate::ir::{Language, SymbolKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -177,12 +177,38 @@ pub struct CellSymbols {
     pub symbols: Vec<CellSymbol>,
 }
 
-/// Edges leaving one cell; indices refer to `Matrix::cells`.
+/// One internal source symbol placed in a matrix cell.
+/// `line` is the 1-based source line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct GraphSymbol {
+    pub id: String,
+    pub name: String,
+    pub kind: SymbolKind,
+    pub file: String,
+    pub line: u32,
+    pub cell: String,
+}
+
+/// Symbol-level directed edges; indices refer to `SymbolGraph::symbols`.
+/// `total_symbols` counts placed internal symbols and `total_edges` counts
+/// distinct directed edges, both before response limits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SymbolGraph {
+    pub symbols: Vec<GraphSymbol>,
+    pub edges: Vec<EdgeGroup>,
+    pub total_symbols: usize,
+    pub total_edges: usize,
+}
+
+/// Directed edges from one indexed source; indices refer to the symbols or
+/// cells of the containing graph.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct EdgeGroup {
     pub from: usize,
-    /// `[cell index, weight]`, sorted by index.
+    /// `[target index, weight]`, sorted by target index.
     pub targets: Vec<(usize, u32)>,
 }
 
@@ -414,6 +440,7 @@ mod tests {
     use super::*;
 
     const MATRIX: &str = include_str!("../../../docs/samples/matrix.json");
+    const SYMBOL_GRAPH: &str = include_str!("../../../docs/samples/symbol-graph.json");
     const IMPACT: &str = include_str!("../../../docs/samples/impact.json");
     const HISTORY: &str = include_str!("../../../docs/samples/history.json");
 
@@ -438,6 +465,23 @@ mod tests {
     fn impact_sample_roundtrips() {
         roundtrip::<Impact>(IMPACT);
         roundtrip::<History>(HISTORY);
+    }
+
+    #[test]
+    fn symbol_graph_sample_roundtrips_with_valid_edge_indices() {
+        roundtrip::<SymbolGraph>(SYMBOL_GRAPH);
+        let graph: SymbolGraph = serde_json::from_str(SYMBOL_GRAPH).unwrap();
+        assert_eq!(graph.total_symbols, graph.symbols.len());
+        let ids: std::collections::BTreeSet<&str> =
+            graph.symbols.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids.len(), graph.symbols.len(), "node ids are unique");
+        assert!(graph.edges.iter().all(|group| {
+            group.from < graph.symbols.len()
+                && group
+                    .targets
+                    .iter()
+                    .all(|(to, _)| *to < graph.symbols.len())
+        }));
     }
 
     #[test]

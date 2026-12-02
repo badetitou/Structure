@@ -17,6 +17,7 @@ use crate::lens::Lens;
 use crate::matrix;
 use crate::model::{
     CellSymbols, Diff, History, Impact, ImpactedSymbol, LensCells, LensInfo, Matrix, Progress,
+    SymbolGraph,
 };
 use crate::pipeline::{self, Analysis, Options};
 
@@ -165,9 +166,27 @@ fn check_generation(cached: u64, requested: u64) -> anyhow::Result<()> {
 
 const DEFAULT_PAGE: usize = 500;
 const MAX_PAGE: usize = 2000;
+const DEFAULT_SYMBOL_GRAPH_LIMIT: usize = 2000;
+const MAX_SYMBOL_GRAPH_LIMIT: usize = 10_000;
+const MAX_SYMBOL_GRAPH_EDGES: usize = 50_000;
 
 fn page_limit(limit: Option<usize>) -> usize {
     limit.unwrap_or(DEFAULT_PAGE).min(MAX_PAGE)
+}
+
+fn symbol_graph_limit(limit: Option<usize>) -> usize {
+    limit
+        .unwrap_or(DEFAULT_SYMBOL_GRAPH_LIMIT)
+        .min(MAX_SYMBOL_GRAPH_LIMIT)
+}
+
+/// (symbol cap, edge cap) of a symbol graph request: none at all with `all`.
+fn symbol_graph_caps(limit: Option<usize>, all: bool) -> (usize, usize) {
+    if all {
+        (usize::MAX, usize::MAX)
+    } else {
+        (symbol_graph_limit(limit), MAX_SYMBOL_GRAPH_EDGES)
+    }
 }
 
 /// Commits listed by [`Session::history`] when no limit is given.
@@ -573,6 +592,33 @@ impl Session {
         ))
     }
 
+    /// Symbol-level projection of a cached analysis through `lens`. Symbols
+    /// inherit their top-level ancestor's cell; edge counts are aggregated by
+    /// directed symbol pair and indices refer to the returned list. Bounded
+    /// by `limit` and the edge cap, unless `all` asks for every placed symbol
+    /// and every edge (then `limit` is ignored).
+    pub fn symbol_graph(
+        &self,
+        paths: &[String],
+        head: Option<&str>,
+        generation: u64,
+        lens: Option<&str>,
+        limit: Option<usize>,
+        all: bool,
+    ) -> anyhow::Result<SymbolGraph> {
+        let lens = Lens::parse_or_default(lens)?;
+        let a = self.cached(paths, head, generation)?;
+        let view = a.lens(lens)?;
+        let (symbol_cap, edge_cap) = symbol_graph_caps(limit, all);
+        Ok(matrix::symbol_graph_in(
+            &a.graph,
+            view.classification(),
+            lens.cell_prefix(),
+            symbol_cap,
+            edge_cap,
+        ))
+    }
+
     /// The cells of an impact of the project at `path` in lens `lens`, from
     /// its `changed` and `impacted` symbols (`Impact::changed_symbols` and
     /// `impacted_symbols`); `head` is `Impact::head`. The symbols are mapped
@@ -743,6 +789,28 @@ mod tests {
     }
 
     #[test]
+    fn symbol_graph_limit_is_bounded() {
+        assert_eq!(symbol_graph_limit(None), DEFAULT_SYMBOL_GRAPH_LIMIT);
+        assert_eq!(symbol_graph_limit(Some(10)), 10);
+        assert_eq!(symbol_graph_limit(Some(1_000_000)), MAX_SYMBOL_GRAPH_LIMIT);
+    }
+
+    #[test]
+    fn symbol_graph_all_lifts_both_caps() {
+        assert_eq!(
+            symbol_graph_caps(None, false),
+            (DEFAULT_SYMBOL_GRAPH_LIMIT, MAX_SYMBOL_GRAPH_EDGES)
+        );
+        assert_eq!(
+            symbol_graph_caps(Some(1_000_000), false),
+            (MAX_SYMBOL_GRAPH_LIMIT, MAX_SYMBOL_GRAPH_EDGES)
+        );
+        for limit in [None, Some(0), Some(1_000_000)] {
+            assert_eq!(symbol_graph_caps(limit, true), (usize::MAX, usize::MAX));
+        }
+    }
+
+    #[test]
     fn session_api_over_a_temp_repo() {
         let (repo, c1, c2) = temp_repo("session");
         let root = repo.join("app").to_string_lossy().into_owned();
@@ -759,6 +827,70 @@ mod tests {
             .cell_symbols(&paths, None, m.generation, None, &cells, None, None)
             .unwrap();
         assert!(syms.total >= 2, "A and B (and their methods)");
+        let graph = s
+            .symbol_graph(&paths, None, m.generation, None, None, false)
+            .unwrap();
+        assert_eq!(graph.total_symbols, graph.symbols.len());
+        assert!(
+            graph
+                .symbols
+                .iter()
+                .any(|symbol| symbol.kind == crate::ir::SymbolKind::Method)
+        );
+        assert!(graph.edges.iter().all(|group| {
+            group.from < graph.symbols.len()
+                && group
+                    .targets
+                    .iter()
+                    .all(|(to, _)| *to < graph.symbols.len())
+        }));
+        let package_graph = s
+            .symbol_graph(
+                &paths,
+                None,
+                m.generation,
+                Some("layer-package"),
+                Some(0),
+                false,
+            )
+            .unwrap();
+        assert!(package_graph.symbols.is_empty());
+        assert!(package_graph.total_symbols >= graph.total_symbols);
+        // `all` ignores `limit`: every placed symbol and every edge.
+        let full = s
+            .symbol_graph(
+                &paths,
+                None,
+                m.generation,
+                Some("layer-package"),
+                Some(0),
+                true,
+            )
+            .unwrap();
+        assert_eq!(full.symbols.len(), full.total_symbols);
+        assert_eq!(full.total_symbols, package_graph.total_symbols);
+        assert_eq!(
+            full.edges.iter().map(|g| g.targets.len()).sum::<usize>(),
+            full.total_edges
+        );
+        assert!(full.edges.iter().all(|g| {
+            g.from < full.symbols.len() && g.targets.iter().all(|(t, _)| *t < full.symbols.len())
+        }));
+        assert!(
+            s.symbol_graph(&paths, None, m.generation + 1, None, None, true)
+                .is_err()
+        );
+        assert!(
+            s.symbol_graph(
+                &paths,
+                None,
+                m.generation,
+                Some("unknown-lens"),
+                None,
+                false
+            )
+            .is_err()
+        );
         let m2 = s.analyze(&paths, &no_scip(), &|_| {}).unwrap();
         assert!(m2.generation > m.generation);
         let e = s

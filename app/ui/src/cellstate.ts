@@ -102,3 +102,12 @@ export function impactCellPaint(
   if (d !== undefined) return { fill: impactColor(d), opacity: 1 };
   return { fill: DEFAULT_FILL, opacity: 0.25 };
 }
+
+/** Distance-only mode suppresses category and hover colours until switched off. */
+export function graphCellPaint(
+  id: string, category: string, hover: Hover | null, distances: ImpactView | null,
+): CellPaint {
+  if (distances) return impactCellPaint(id, distances.changed, distances.impacted);
+  if (hover) return hoverCellPaint(id, hover);
+  return { fill: category, opacity: 1 };
+}
