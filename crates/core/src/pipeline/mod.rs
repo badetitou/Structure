@@ -53,7 +53,8 @@ pub struct Options {
     /// Indexer wall-clock limit in seconds; 0 = no limit.
     pub indexer_timeout_secs: u64,
     /// Snapshots: always run the indexer, never build the index from SCIP
-    /// documents cached by earlier analyses (see [`scip_cache`]).
+    /// documents cached by earlier analyses (see [`scip_cache`]). Indexer
+    /// failures are errors rather than tree-sitter-only fallbacks.
     pub exact: bool,
 }
 
@@ -266,7 +267,11 @@ fn analyze_unit(
     let t = Instant::now();
     let exts = crate::lang::pure(lang).extensions();
     let tag = scip_cache_tag(lang);
-    let reuse = opts.use_scip && !opts.reindex && from_cache && !root.join(&unit.index).is_file();
+    let reuse = opts.use_scip
+        && !opts.reindex
+        && !opts.exact
+        && from_cache
+        && !root.join(&unit.index).is_file();
     let composed = if reuse {
         // The cache is only a shortcut: on error, index as usual.
         scip_cache::compose(root, exts, &tag).unwrap_or_else(|e| {
@@ -332,9 +337,7 @@ fn analyze_unit(
             Some(Ok(idx))
         }
         None => index_path.map(|p| {
-            scip::load(&p).map_err(|e| {
-                anyhow::anyhow!("cannot read {}: {e:#}; using tree-sitter only", p.display())
-            })
+            scip::load(&p).map_err(|e| anyhow::anyhow!("cannot read {}: {e:#}", p.display()))
         }),
     };
     metrics.phase("scip load", t, None);
@@ -351,7 +354,10 @@ fn analyze_unit(
             (g, Some(st))
         }
         Some(Err(e)) => {
-            warnings.push(e.to_string());
+            if opts.exact {
+                return Err(e);
+            }
+            warnings.push(format!("{e}; using tree-sitter only"));
             (graph, None)
         }
         None => (graph, None),

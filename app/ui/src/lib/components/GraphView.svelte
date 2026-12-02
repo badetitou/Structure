@@ -7,7 +7,8 @@
   import { aggregateImpact, flatColumns, type ViewMatrix } from "../../domaintree";
   import { edgeKind, graphCellPaint } from "../../cellstate";
   import { adjacency, reach, visibleEdges } from "../../graph";
-  import { matrixColours, symbolImpact, symbolMatrix } from "../../graphdata";
+  import { cellGraphMatrix, matrixColours, symbolImpact, symbolMatrix } from "../../graphdata";
+  import { GRAVITY_MODES, graphGravity, type GravityMode } from "../../graphgravity";
   import type { CommunityResult } from "../../graphcommunities";
   import { FORCE_LINK_LIMIT, type ForceRequest, type ForceResult } from "../../graphforce";
   import {
@@ -26,6 +27,7 @@
   let height = $state(1);
   let limit = $state<number | null>(2000);
   let impactOnly = $state(false);
+  let layoutMode = $state<GravityMode>("free");
   let retry = $state(0);
   let loaded = $state.raw<{ matrix: Matrix; graph: SymbolGraph } | null>(null);
   let loadError = $state("");
@@ -47,7 +49,7 @@
   let worker: Worker | null = null;
   const raw = $derived(loaded?.matrix === matrix ? loaded.graph : null);
   const partition = $derived(communities?.graph === raw ? communities.result.membership : undefined);
-  const source = $derived(raw ? symbolMatrix(matrix, raw, partition) : matrix);
+  const source = $derived(raw ? symbolMatrix(matrix, raw, partition) : cellGraphMatrix(matrix));
   const layout = $derived(graphLayout(source));
   const edges = $derived(visibleEdges(source.edges, source.httpEdges, lens.display.showHttp, source.rpcEdges, lens.display.showRpc));
   const basisDepth = $derived(graphBudgetDepth(layout, Math.min(limit ?? 2000, 10_000)));
@@ -107,6 +109,7 @@
   });
   const pinCount = $derived(pinned?.layout === layout ? pinned.points.size : 0);
   const forceEdges = $derived([...basis.outgoing.values()].flat());
+  const applicationCount = $derived(new Set([...source.gravityGroups.values()].map((g) => g.application)).size);
 
   $effect(() => {
     const graph = raw;
@@ -169,16 +172,19 @@
   });
   $effect(() => {
     const current = basis;
-    if (raw && !partition) { running = false; return; }
+    if (raw && !partition && !communityError) { running = false; return; }
     const initial = seeds;
+    const targets = graphGravity(layoutMode, source.gravityGroups, current);
     const links = forceEdges.slice(0, FORCE_LINK_LIMIT).map((e) => ({ source: e.from, target: e.to, weight: e.weight }));
     void reset;
     // Pins persist through zoom, but belong to this dataset and simulation frontier.
     const pins = untrack(() => pinned?.layout === layout ? pinned.points : new Map<string, GraphPoint>());
     const nodes = [...current.nodes.keys()].map((id) => {
       const p = pins.get(id) ?? initial.get(id) ?? { x: 0, y: 0 };
+      const target = targets.get(id);
       return {
         id, ...p, radius: Math.max(65, Math.sqrt(current.nodes.get(id)?.count ?? 1) * 24),
+        ...(target ? { targetX: target.x, targetY: target.y, application: target.application, group: target.group } : {}),
         ...(pins.has(id) ? { fx: p.x, fy: p.y } : {}),
       };
     });
@@ -487,6 +493,20 @@
 <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
   <div class="z-10 flex flex-none flex-wrap items-center gap-2 border-b bg-card px-2 py-1 text-xs">
     <label class="flex items-center gap-1">
+      Layout
+      <select aria-label="Graph layout" bind:value={layoutMode}
+        title="Choose one gravity centre, community islands, application islands, or both"
+        class="rounded border bg-background px-1 py-0.5"
+        onchange={() => { pinned = null; coordinates = null; camera = null; }}
+      >
+        {#each GRAVITY_MODES as mode}
+          <option value={mode.id} disabled={(mode.id === "communities" || mode.id === "nested") && !partition}>
+            {mode.label}
+          </option>
+        {/each}
+      </select>
+    </label>
+    <label class="flex items-center gap-1">
       Symbols
       <select aria-label="Graph symbol limit" bind:value={limit} class="rounded border bg-background px-1 py-0.5">
         <option value={500}>500</option>
@@ -544,6 +564,7 @@
       <div>Drag node to pin · drag background to pan · scroll to zoom</div>
       <div>Double-click entity to {pinnedColourCell !== null ? "change or release colour pin" : "pin reach colours"}</div>
       <div>{impactOnly ? "Colour: changed symbols / impact distance (1-5+)" : "Colour: matrix cell · existing category palette"}</div>
+      <div>Layout: {GRAVITY_MODES.find((m) => m.id === layoutMode)?.label} · {applicationCount} application{applicationCount === 1 ? "" : "s"}</div>
       {#if communities?.graph === raw}<div>{communities.result.count} Louvain communities · zoom out to group, in for symbols</div>{/if}
       {#if raw && (raw.total_symbols > raw.symbols.length || raw.total_edges > raw.edges.reduce((n, e) => n + e.targets.length, 0))}
         <div>Loaded {raw.symbols.length}/{raw.total_symbols} symbols; {raw.edges.reduce((n, e) => n + e.targets.length, 0)}/{raw.total_edges} dependencies. Raise the symbol limit for more detail.</div>

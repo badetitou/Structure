@@ -64,6 +64,20 @@ pub async fn impact(
     .await
 }
 
+/// Explicit full indexing of the selected commit in its detached snapshot.
+#[tauri::command]
+pub async fn reindex_snapshot(
+    app: AppHandle,
+    path: String,
+    base: Option<String>,
+    head: String,
+) -> Result<Impact, String> {
+    with_session(app, move |app, s| {
+        s.reindex_snapshot(&path, base.as_deref(), &head, &|p| emit_progress(app, p))
+    })
+    .await
+}
+
 /// Symbols of the given cells, paged. `generation` is `Matrix::generation` of
 /// the matrix on screen; `head` is the full SHA from `Impact::head`, or null
 /// for the working tree; `lens` the lens of the cell ids (null: the default).

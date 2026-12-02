@@ -29,6 +29,25 @@ cd app/src-tauri && cargo tauri build --debug --no-bundle   # binary in target/d
 
 ## Layout
 
+### Commit indexing and warnings
+
+Selecting a historical commit normally reuses cached SCIP documents for speed.
+A partial-coverage warning means source parsing succeeded but semantic calls for
+some files are missing. Re-parsing alone cannot recover those calls.
+
+In the desktop app, select one commit or historical range and click **Re-index
+commit** in the top toolbar to run the full SCIP indexer in its detached snapshot,
+then rebuild the graph and impact. This may take minutes and requires the
+indexer's tools and the dependencies/build setup for that revision; it is not an
+instant re-parse or a guarantee of complete static resolution. Indexing errors
+are reported without replacing the existing view. Successful results are cached
+for subsequent visits during the session. Multi-overlay comparisons must first
+be reduced to one selected impact.
+
+Warning banners are height-limited and scrollable. Use their **Dismiss warnings**
+cross to hide them for the current result without changing the graph or its
+analysis; a newly computed result can show its warnings again.
+
 ### Symbol graph
 
 Open **Views → Graph** to show actual symbols (including methods and fields) and
@@ -36,6 +55,23 @@ their directed dependencies. Both matrix coordinates determine each node's colou
 from the existing categorical palette, so symbols in the same cell share a colour. Clicking
 a symbol shows its kind, file and line and selects its cell in the shared Details
 panel. The graph uses the active panel's lens and commit snapshot.
+
+Choose a **Layout** in the graph's bar:
+
+- **Free force** (default): one global force layout, without group attractors.
+- **Community islands**: one gravity centre per Louvain community; linked
+  communities stay connected but are not pulled into a single ball.
+- **Application islands**: separate centres for the analysed projects (including
+  frontend/backend language units).
+- **Applications + communities**: application islands containing smaller
+  community clusters, with larger gaps between applications.
+
+Community layouts require symbol data and are disabled in cell-only backends.
+Application membership uses the analysis' declared projects, not a guess from
+symbol names. Switching layout rearranges the graph and releases position pins;
+selection, matrix colours and colour pins remain. Cross-group edges are retained
+with weaker springs. Gravity targets are aggregated onto the bounded simulation
+frontier, so loading all symbols does not create one force per source symbol.
 
 Weighted, directed **Louvain community detection** runs in a worker using
 `graphology-communities-louvain`; densely connected symbols form the LOD groups,

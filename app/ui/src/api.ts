@@ -151,6 +151,7 @@ async function default_impact(
   base: string | null,
   head: string | null,
   onProgress: (p: Progress) => void = () => {},
+  reindex = false,
 ): Promise<Impact> {
   let w: WireImpact;
   if (inTauri) {
@@ -158,7 +159,7 @@ async function default_impact(
       onProgress(e.payload),
     );
     try {
-      w = await invoke<WireImpact>("impact", { path, base, head });
+      w = await invoke<WireImpact>(reindex ? "reindex_snapshot" : "impact", { path, base, head });
     } finally {
       unlisten();
     }
@@ -247,6 +248,8 @@ export interface Capabilities {
   lenses: readonly LensInfo[];
   /** A bounded graph of real symbols and their dependencies. */
   symbolGraph?: boolean;
+  /** Explicit full SCIP indexing of a commit snapshot. Native backends only. */
+  reindexSnapshot?: boolean;
 }
 
 /** Where the data comes from: Tauri or samples (default), or a host page (viewer). A method
@@ -265,6 +268,9 @@ export interface Backend {
     base: string | null,
     head: string | null,
     onProgress?: (p: Progress) => void,
+  ): Promise<Impact>;
+  reindexSnapshot?(
+    path: string, base: string | null, head: string, onProgress?: (p: Progress) => void,
   ): Promise<Impact>;
   cellSymbols(
     paths: string[],
@@ -302,12 +308,14 @@ const tauriBackend: Backend = {
     highlightSources: ["git-diff"],
     lenses: DEFAULT_LENSES,
     symbolGraph: true,
+    reindexSnapshot: true,
   },
   pickFolder: default_pickFolder,
   analyze: default_analyze,
   reclassify: tauri_reclassify,
   rulesStamp: tauri_rulesStamp,
   impact: default_impact,
+  reindexSnapshot: (path, base, head, progress) => default_impact(path, base, head, progress, true),
   cellSymbols: default_cellSymbols,
   symbolGraph: (paths, head, generation, lens, limit) =>
     invoke<SymbolGraph>("symbol_graph", { paths, head, generation, lens, limit, all: limit === null }),
@@ -366,6 +374,7 @@ export const analyze: Backend["analyze"] = (...a) => current.analyze(...a);
 export const reclassify: Fn<"reclassify"> = async (...a) => supported("reclassify")(...a);
 export const rulesStamp: Fn<"rulesStamp"> = async (...a) => supported("rulesStamp")(...a);
 export const impact: Backend["impact"] = (...a) => current.impact(...a);
+export const reindexSnapshot: Fn<"reindexSnapshot"> = async (...a) => supported("reindexSnapshot")(...a);
 export const cellSymbols: Backend["cellSymbols"] = (...a) => current.cellSymbols(...a);
 export const symbolGraph: Fn<"symbolGraph"> = async (...a) => supported("symbolGraph")(...a);
 /** The lenses offered by the current backend (its `lenses` method, else `capabilities.lenses`). */

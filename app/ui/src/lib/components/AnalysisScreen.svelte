@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import XIcon from "@lucide/svelte/icons/x";
+  import { Button } from "$lib/components/ui/button";
   import * as Tooltip from "$lib/components/ui/tooltip";
   import { matrixControl } from "./MatrixPanel.svelte";
   import Progress from "./Progress.svelte";
@@ -22,6 +24,7 @@
 
   // The view context of this screen: the toolbar, status bar and every panel read and act through it.
   const ctx = setViewContext(createViewContext());
+  let dismissedWarnings = $state.raw<readonly string[] | null>(null);
 
   // Zoom / fit act on the active matrix panel.
   const matrix = $derived(matrixControl.get(ctx.displays.activeId ?? "") ?? null);
@@ -59,9 +62,19 @@
       {#if ctx.rules.error}
         <div class="flex-none border-b px-4 py-1 text-[13px] text-destructive" role="alert">{ctx.rules.error}</div>
       {/if}
-      {#if ctx.lens.warnings.length > 0}
-        <div class="flex-none border-b border-(--warn-border) bg-(--warn-bg) px-4 py-1 text-[13px] text-(--warn-fg)">
-          {#each ctx.lens.warnings as w}<div>⚠ {w}</div>{/each}
+      {#if ctx.lens.warnings.length > 0 && ctx.lens.warnings !== dismissedWarnings}
+        <div class="flex flex-none items-start gap-2 border-b border-(--warn-border) bg-(--warn-bg) px-4 py-1 text-[13px] text-(--warn-fg)" role="status" aria-label="Analysis warnings">
+          <div class="max-h-24 min-w-0 flex-1 overflow-y-auto break-words">
+            {#each ctx.lens.warnings as w}<div>⚠ {w}</div>{/each}
+          </div>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class="size-6 flex-none"
+            aria-label="Dismiss warnings"
+            title="Dismiss warnings for this analysis"
+            onclick={() => { dismissedWarnings = ctx.lens.warnings; }}><XIcon /></Button
+          >
         </div>
       {/if}
       <Workspace />

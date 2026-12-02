@@ -94,6 +94,18 @@ invoke<LensCells>("impact_cells", {
   `index.scip`. The result then carries `matrix`, the snapshot's matrix: show
   it instead of the working-tree one (cells as of that commit; the impact ids
   refer to it). With `head = null`, `matrix` is absent.
+- `reindex_snapshot(path, base, head)`: explicit full SCIP indexing of a commit
+  (`head` is required), followed by source parsing, linking and impact computation.
+  Returns an `Impact` with the refreshed snapshot matrix and a new generation.
+  Bypasses the cached analysis, cached SCIP documents and any existing snapshot
+  index. The indexer runs in the detached snapshot, never the user's working
+  tree; its tools and project dependencies must be available there. Progress uses
+  `analysis-progress`, as for `impact`. Indexer failures, missing output and
+  unreadable indexes are errors, not tree-sitter-only fallbacks; on failure the
+  preceding cached analysis remains usable. A successful result replaces it and
+  subsequent ordinary impacts reuse it. The UI refreshes other kept impacts of
+  the same commit when selected again. Native only:
+  `Backend.capabilities.reindexSnapshot` and `Backend.reindexSnapshot`.
 - `cell_symbols(paths, head, generation, lens, cells, offset, limit)`: the top-level symbols of
   the given cell ids (the matrix carries counts only) of lens `lens` (null: the
   default lens, `layer-domain`; an unknown id is an error), sorted by (name, id),

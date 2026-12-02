@@ -7,6 +7,20 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-02
+
+### Added
+
+- A graph **Layout** selector: Free force, Community islands, Application
+  islands, and Applications + communities, with multiple gravity centres and
+  weaker cross-group springs. Free force is the default; matrix colours remain
+  independent of placement.
+- **Re-index commit** runs full SCIP indexing for the selected historical
+  snapshot, replacing its cached graph and impact only on success. Failures are
+  surfaced without silently switching to tree-sitter-only analysis.
+- Analysis warnings can be dismissed and long warnings are height-limited so
+  they do not obscure the graph or matrix.
+
 ## [0.3.1] - 2026-12-02
 
 ### Changed
@@ -184,7 +198,8 @@ First public release: a proof of concept, local only.
   GitHub release and, when the store secrets are set, submits it to Firefox
   Add-ons and the Chrome Web Store.
 
-[Unreleased]: https://github.com/badetitou/Structure/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/badetitou/Structure/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/badetitou/Structure/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/badetitou/Structure/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/badetitou/Structure/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/badetitou/Structure/compare/v0.2.2...v0.2.3

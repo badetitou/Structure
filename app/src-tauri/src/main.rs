@@ -12,6 +12,7 @@ fn main() {
             commands::reclassify,
             commands::rules_stamp,
             commands::impact,
+            commands::reindex_snapshot,
             commands::history,
             commands::cell_symbols,
             commands::symbol_graph,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Impact, Matrix, SymbolGraph } from "./api";
-import { matrixColours, symbolImpact, symbolMatrix } from "./graphdata";
+import { cellGraphMatrix, matrixColours, symbolImpact, symbolMatrix } from "./graphdata";
 
 const matrix: Matrix = {
   project: "p", language: "java",
@@ -59,5 +59,25 @@ describe("symbol graph projection", () => {
     };
     expect(symbolImpact(impact).changed_cells).toEqual(["A"]);
     expect(symbolImpact(impact).impacted_cells).toEqual([{ id: "B", distance: 1 }]);
+  });
+
+  it("keeps applications separate in LOD even when a community spans frontend and backend", () => {
+    const multi = { ...matrix, projects: [
+      { name: "front", root: "/front", language: "typescript" as const },
+      { name: "front-api", root: "/back", language: "java" as const },
+    ] };
+    const symbols = graph.symbols.map((s, i) => ({ ...s, file: `${i === 2 ? "front-api" : "front"}/${s.file}` }));
+    const projected = symbolMatrix(multi, { ...graph, symbols }, new Uint32Array([0, 0, 0]));
+    expect(projected.cells[0].layer).toBe(projected.cells[1].layer);
+    expect(projected.cells[0].layer).not.toBe(projected.cells[2].layer);
+    expect(projected.gravityGroups.get("A")?.application).toBe("front");
+    expect(projected.gravityGroups.get("B")?.application).toBe("front-api");
+    expect(projected.gravityGroups.get("A")?.community).toBe(projected.gravityGroups.get("B")?.community);
+    const fallback = cellGraphMatrix({ ...multi, cells: [
+      { ...matrix.cells[0], id: "front", domain: "front/orders" },
+      { ...matrix.cells[0], id: "back", domain: "front-api/orders" },
+    ] });
+    expect(fallback.cells[0].layer).not.toBe(fallback.cells[1].layer);
+    expect(fallback.gravityGroups.get("back")?.application).toBe("front-api");
   });
 });

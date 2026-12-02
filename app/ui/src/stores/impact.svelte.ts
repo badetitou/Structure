@@ -54,7 +54,7 @@ export class ImpactOverlays {
   /** Computes the impact of `base..head` in `project` and hands it to `apply` (which adds it,
    * see `session.ts`). Ignored while another run is busy; a later run, `clear` or `abandon`
    * makes this one's answer stale. */
-  async run(project: string, range: Range, apply: (imp: Impact) => void): Promise<void> {
+  async run(project: string, range: Range, apply: (imp: Impact) => void, reindex = false): Promise<void> {
     if (this.busy) return;
     const req = this.guard.begin();
     this.pending = range;
@@ -62,9 +62,16 @@ export class ImpactOverlays {
     this.busy = true;
     this.progress = START;
     try {
-      const res = await api.impact(project, range.base, range.head, (p) => {
+      const report = (p: Progress) => {
         if (this.guard.isCurrent(req)) this.progress = p;
-      });
+      };
+      let res: Impact;
+      if (reindex) {
+        if (range.head === null) throw new Error("Select a commit before re-indexing");
+        res = await api.reindexSnapshot(project, range.base, range.head, report);
+      } else {
+        res = await api.impact(project, range.base, range.head, report);
+      }
       if (!this.guard.isCurrent(req)) return; // superseded or cleared meanwhile
       this.pending = null;
       apply(res);

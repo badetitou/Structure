@@ -164,6 +164,8 @@ export interface ViewActions {
   runImpact(base: string | null, head: string | null): void;
   /** Selects a history entry; its diff drives the impact. */
   pickHistory(sel: Selection): void;
+  /** Fully indexes the selected commit in its detached snapshot. */
+  reindexSnapshot(): Promise<void>;
   reloadRules(): Promise<void>;
   setMode(mode: Mode): void;
   setTransposed(on: boolean): void;
@@ -285,6 +287,7 @@ export function createViewContext(): ViewContext {
     clearImpact: () => session.clearImpact(),
     runImpact: (base, head) => session.runTypedImpact(base, head),
     pickHistory: (s) => session.pickHistory(s),
+    reindexSnapshot: () => session.reindexSnapshot(),
     reloadRules: () => session.reloadRules(),
     setMode: (mode) => displays.set({ mode }),
     setTransposed: (on) => displays.set({ transposed: on }),

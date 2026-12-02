@@ -429,7 +429,7 @@ impl Session {
     ) -> anyhow::Result<Impact> {
         let (p, key) = canonical(path)?;
         if let Some(h) = head {
-            let result = self.impact_of_commit(&p, &key, base, h, progress)?;
+            let result = self.impact_of_commit(&p, &key, base, h, false, progress)?;
             step(progress, "done", 100);
             return Ok(result);
         }
@@ -461,6 +461,21 @@ impl Session {
         Ok(result)
     }
 
+    /// Re-index and re-analyse a commit, bypassing its cached analysis and
+    /// cached SCIP documents. A failure keeps the preceding cached analysis.
+    pub fn reindex_snapshot(
+        &self,
+        path: &str,
+        base: Option<&str>,
+        head: &str,
+        progress: &dyn Fn(Progress),
+    ) -> anyhow::Result<Impact> {
+        let (p, key) = canonical(path)?;
+        let result = self.impact_of_commit(&p, &key, base, head, true, progress)?;
+        step(progress, "done", 100);
+        Ok(result)
+    }
+
     /// A cached snapshot analysis whose directory still exists (the snapshot
     /// pruner may have removed it; that counts as a miss).
     fn cached_snapshot(&self, skey: &str) -> anyhow::Result<Option<(PathBuf, Arc<Analysis>)>> {
@@ -480,12 +495,14 @@ impl Session {
         key: &str,
         base: Option<&str>,
         head: &str,
+        refresh: bool,
         progress: &dyn Fn(Progress),
     ) -> anyhow::Result<Impact> {
         let sha = pipeline::resolve_commit(p, head)?;
         let base_sha = base.map(|b| pipeline::resolve_base(p, b)).transpose()?;
         let skey = snapshot_key(key, &sha);
-        let (dir, analysis) = match self.cached_snapshot(&skey)? {
+        let cached = self.cached_snapshot(&skey)?;
+        let (dir, analysis) = match cached.filter(|_| !refresh) {
             Some(hit) => hit,
             None => {
                 let _guard = self
@@ -493,14 +510,19 @@ impl Session {
                     .lock()
                     .map_err(|_| anyhow!("internal error: snapshot lock poisoned"))?;
                 // Another request may have analysed it while we waited.
-                match self.cached_snapshot(&skey)? {
+                match self.cached_snapshot(&skey)?.filter(|_| !refresh) {
                     Some(hit) => hit,
                     None => {
                         step(progress, &format!("checking out {}", short_rev(&sha)), 2);
-                        // Make room first: never hold the old and the new graph.
+                        // Keep at most one old graph, including this snapshot
+                        // during a refresh, so a failed re-index leaves it usable.
                         self.cache.evict_snapshots(MAX_SNAPSHOT_ENTRIES - 1)?;
-                        let (dir, mut a) =
-                            pipeline::analyze_snapshot(p, &sha, &self.impact_options, progress)?;
+                        let opts = Options {
+                            reindex: refresh || self.impact_options.reindex,
+                            exact: refresh || self.impact_options.exact,
+                            ..self.impact_options
+                        };
+                        let (dir, mut a) = pipeline::analyze_snapshot(p, &sha, &opts, progress)?;
                         let generation = self.cache.next_generation();
                         a.matrix.generation = generation;
                         let a = Arc::new(a);
@@ -1378,6 +1400,50 @@ mod tests {
         assert!(
             s.matrix(&paths, None, m.generation, "layer-package")
                 .is_ok()
+        );
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn reindex_snapshot_replaces_cached_generation_and_keeps_it_on_failure() {
+        let (repo, c1, c2) = temp_repo("refresh-snapshot");
+        let root = repo.join("app");
+        let path = root.to_string_lossy().into_owned();
+        let paths = vec![path.clone()];
+        let s = Session::with_impact_options(no_scip());
+        let work = s.analyze(&paths, &no_scip(), &|_| {}).unwrap();
+        let old = s.impact(&path, Some(&c1), Some(&c2), &|_| {}).unwrap();
+        let old_generation = old.matrix.as_ref().unwrap().generation;
+        let fresh = s.reindex_snapshot(&path, Some(&c1), &c2, &|_| {}).unwrap();
+        let generation = fresh.matrix.as_ref().unwrap().generation;
+        assert_ne!(generation, old_generation, "must bypass the snapshot cache");
+        assert!(
+            s.cell_symbols(&paths, Some(&c2), old_generation, None, &[], None, None)
+                .is_err()
+        );
+        assert!(
+            s.cell_symbols(&paths, Some(&c2), generation, None, &[], None, None)
+                .is_ok()
+        );
+        assert!(
+            s.cell_symbols(&paths, None, work.generation, None, &[], None, None)
+                .is_ok()
+        );
+        let reused = s.impact(&path, Some(&c1), Some(&c2), &|_| {}).unwrap();
+        assert_eq!(reused.matrix.as_ref().unwrap().generation, generation);
+
+        let snap = pipeline::snapshot(&root, &c2).unwrap();
+        std::fs::create_dir_all(snap.join(".structure")).unwrap();
+        std::fs::write(
+            snap.join(pipeline::PROJECT_RULES),
+            "[[rule]]\nlayer = \"nope\"\n",
+        )
+        .unwrap();
+        assert!(s.reindex_snapshot(&path, Some(&c1), &c2, &|_| {}).is_err());
+        assert!(
+            s.cell_symbols(&paths, Some(&c2), generation, None, &[], None, None)
+                .is_ok(),
+            "a failed refresh must keep the preceding analysis usable"
         );
         let _ = std::fs::remove_dir_all(&repo);
     }

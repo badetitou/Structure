@@ -37,7 +37,7 @@
     embedded?: boolean;
   } = $props();
 
-  const { lens, overlays: impact, actions, displays } = getViewContext();
+  const { lens, overlays: impact, actions, displays, capabilities, rules } = getViewContext();
   const options = lens.display;
   const graphActive = $derived(displays.activeId === "graph" || displays.activeId?.startsWith("graph-") === true);
 
@@ -152,6 +152,15 @@
   {#if !lens.multi && !embedded}
   {@render divider()}
   <ImpactRange />
+  {#if capabilities.reindexSnapshot && lens.head !== null}
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={impact.busy || rules.busy}
+      title="Run a full SCIP index in this commit's detached snapshot. May take several minutes and requires its dependencies and build tools."
+      onclick={() => actions.reindexSnapshot()}>Re-index commit</Button
+    >
+  {/if}
   <Button variant="outline" size="sm" disabled={!impact.selected || impact.busy} onclick={() => actions.clearImpact()}
     >Clear impact</Button
   >

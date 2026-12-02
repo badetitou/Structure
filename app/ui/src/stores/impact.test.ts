@@ -7,6 +7,7 @@ vi.mock("../api", () => ({
   reclassify: vi.fn(),
   rulesStamp: vi.fn(),
   impact: vi.fn(),
+  reindexSnapshot: vi.fn(),
   cellSymbols: vi.fn(),
   lenses: vi.fn(),
   matrix: vi.fn(),
@@ -19,12 +20,60 @@ import { ImpactOverlays, impact } from "./impact.svelte";
 import { selection } from "./selection.svelte";
 import { git } from "./git.svelte";
 import { shown } from "./shown";
-import { load, runImpact, clearImpact, pickHistory, runTypedImpact, selectOverlay, keepOverlay, removeOverlay, reloadRules } from "./session";
+import { load, runImpact, reindexSnapshot, clearImpact, pickHistory, runTypedImpact, selectOverlay, keepOverlay, removeOverlay, reloadRules } from "./session";
 import { cell, flush, imp, loaded, mocked, mx, setup, withCells } from "./testing";
 
 beforeEach(setup);
 
 describe("impact", () => {
+  it("fully re-indexes the selected commit, replaces its warnings and invalidates other impacts of it", async () => {
+    await loaded();
+    await reindexSnapshot();
+    expect(mocked.reindexSnapshot).not.toHaveBeenCalled();
+    mocked.impact.mockResolvedValue(imp({ head: "commit", matrix: mx("snap"), warnings: ["partial SCIP coverage"] }));
+    await runImpact("older", "commit");
+    keepOverlay();
+    const previous = impact.selectedId!;
+    await runImpact("parent", "commit");
+    const selected = impact.selectedId;
+    let resolve: (i: Impact) => void = () => {};
+    mocked.reindexSnapshot.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    const refresh = reindexSnapshot();
+    expect(impact.busy).toBe(true);
+    expect(mocked.reindexSnapshot).toHaveBeenCalledWith("/p", "parent", "commit", expect.any(Function));
+    const fresh = mx("fresh");
+    resolve(imp({ head: "commit", matrix: fresh, warnings: [] }));
+    await refresh;
+    expect(shown.matrix).toBe(fresh);
+    expect(shown.warnings).toEqual([]);
+    expect(impact.selectedId).toBe(selected);
+    expect(impact.overlays.find((o) => o.id === previous)?.stale).toBe(true);
+    expect(impact.selected?.stale).toBe(false);
+    expect(impact.busy).toBe(false);
+  });
+
+  it("keeps the previous commit view when full indexing fails and ignores late refreshed results after Clear", async () => {
+    await loaded();
+    const snapshot = mx("snapshot");
+    mocked.impact.mockResolvedValue(imp({ head: "commit", matrix: snapshot, warnings: ["partial SCIP coverage"] }));
+    await runImpact("parent", "commit");
+    mocked.reindexSnapshot.mockRejectedValueOnce(new Error("indexer unavailable"));
+    await reindexSnapshot();
+    expect(shown.matrix).toBe(snapshot);
+    expect(shown.warnings).toEqual(["partial SCIP coverage"]);
+    expect(impact.error).toContain("indexer unavailable");
+    let resolve: (i: Impact) => void = () => {};
+    mocked.reindexSnapshot.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    const refresh = reindexSnapshot();
+    await reindexSnapshot();
+    expect(mocked.reindexSnapshot).toHaveBeenCalledTimes(2);
+    clearImpact();
+    resolve(imp({ head: "commit", matrix: mx("fresh") }));
+    await refresh;
+    expect(impact.current).toBeNull();
+    expect(shown.matrix?.project).toBe("work");
+  });
+
   it("shows the snapshot matrix of an impact, and its warnings", async () => {
     const work = mx("work", ["w"]);
     const snap = mx("snap");

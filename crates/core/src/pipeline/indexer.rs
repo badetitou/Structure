@@ -65,7 +65,7 @@ pub fn ensure_index_with_progress(
     progress: &mut dyn FnMut(u8, String),
 ) -> anyhow::Result<Option<PathBuf>> {
     let index = root.join(index_name);
-    if index.is_file() && !opts.reindex {
+    if index.is_file() && !opts.reindex && !opts.exact {
         let stale = newer_sources(root, lang, &index);
         if stale == 0 {
             return Ok(Some(index));
@@ -81,6 +81,11 @@ pub fn ensure_index_with_progress(
         .indexer()
         .and_then(|i| i.command(root, index_name));
     let Some(cmd) = cmd else {
+        if opts.exact {
+            anyhow::bail!(
+                "no SCIP indexer found (scip-java/cs/npx); cannot fully index this snapshot"
+            );
+        }
         warn("no SCIP indexer found (scip-java/cs/npx); using tree-sitter only".into());
         return Ok(None);
     };
@@ -93,12 +98,18 @@ pub fn ensure_index_with_progress(
     ) {
         Ok(()) if index.is_file() => Ok(Some(index)),
         Ok(()) => {
+            if opts.exact {
+                anyhow::bail!("indexer succeeded but produced no {index_name}");
+            }
             warn(format!(
                 "indexer succeeded but produced no {index_name}; using tree-sitter only"
             ));
             Ok(None)
         }
         Err(e) => {
+            if opts.exact {
+                anyhow::bail!("indexing failed: {e}");
+            }
             warn(format!("indexing failed, using tree-sitter only: {e}"));
             Ok(None)
         }
@@ -128,6 +139,44 @@ mod tests {
             std::fs::write(dir.join(f), "").unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn exact_indexing_never_reuses_an_existing_index_or_falls_back_without_an_indexer() {
+        let dir = hint_dir("exact-reindex", &["index.scip"]);
+        std::fs::write(dir.join("index.scip"), "existing index").unwrap();
+        let mut warnings = Vec::new();
+        let mut warn = |w| warnings.push(w);
+        assert_eq!(
+            ensure_index(
+                &dir,
+                Language::Pharo,
+                "index.scip",
+                &Options::default(),
+                &mut warn
+            )
+            .unwrap(),
+            Some(dir.join("index.scip"))
+        );
+        let opts = Options {
+            exact: true,
+            ..Options::default()
+        };
+        let error =
+            ensure_index(&dir, Language::Pharo, "index.scip", &opts, &mut warn).unwrap_err();
+        assert!(
+            error.to_string().contains("no SCIP indexer found"),
+            "{error:#}"
+        );
+        assert!(
+            warnings.is_empty(),
+            "failure must be an error, not a fallback warning"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("index.scip")).unwrap(),
+            "existing index"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

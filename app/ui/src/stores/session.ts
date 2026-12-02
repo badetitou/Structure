@@ -73,16 +73,26 @@ function keepSelection(sel: ViewCell, lens: string, now: Matrix) {
  * impact runs. With `keepSelection` (re-run after a rules reload), a selected cell that still
  * exists in the new matrix stays selected. Once it is in, the next stale overlay shown, if
  * any, is computed again (see `refreshStale`). */
-export async function runImpact(base: string | null, head: string | null, keepSelection = false): Promise<void> {
+export async function runImpact(base: string | null, head: string | null, keepSelection = false, reindex = false): Promise<void> {
   if (impact.busy || analysis.multi) return;
   const historySel = git.historySel;
   let applied = false;
   await impact.run(analysis.project, { base, head }, (res: Impact) => {
     applied = true;
+    if (reindex) {
+      impact.markStale(impact.overlays.filter((o) => o.impact.head === res.head).map((o) => o.id));
+    }
     changeShown(() => impact.add({ base, head }, res, historySel), keepSelection);
-  });
+  }, reindex);
   // Only after a success: a failing run would otherwise be retried forever.
   if (applied) refreshStale();
+}
+
+/** Fully indexes the selected commit; the existing view stays in place on failure. */
+export async function reindexSnapshot(): Promise<void> {
+  const selected = impact.selected;
+  if (!selected || selected.range.head === null || impact.multi || impact.busy || analysis.multi) return;
+  await runImpact(selected.range.base, selected.range.head, true, true);
 }
 
 /** Computes again the first overlay shown that is stale (computed with rules reloaded since),
