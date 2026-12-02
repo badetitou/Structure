@@ -1,28 +1,35 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { on } from "svelte/events";
+  import cytoscape from "cytoscape";
+  import type { Core, ElementDefinition } from "cytoscape";
   import { Button } from "$lib/components/ui/button";
   import { Toggle } from "$lib/components/ui/toggle";
   import type { Matrix, SymbolGraph } from "../../api";
-  import { aggregateImpact, flatColumns, type ViewMatrix } from "../../domaintree";
+  import { aggregateImpact, flatColumns, type ViewCell, type ViewMatrix } from "../../domaintree";
   import { edgeKind, graphCellPaint } from "../../cellstate";
   import { adjacency, reach, visibleEdges } from "../../graph";
   import { cellGraphMatrix, matrixColours, symbolImpact, symbolMatrix } from "../../graphdata";
   import { GRAVITY_MODES, graphGravity, type GravityMode } from "../../graphgravity";
   import type { CommunityResult } from "../../graphcommunities";
   import { FORCE_LINK_LIMIT, type ForceRequest, type ForceResult } from "../../graphforce";
+  import { GRAPH_STYLES, graphColours, graphDragPins, graphSelectedLeaves, updateGraph } from "../../graphcytoscape";
   import {
-    graphBounds, graphBudgetDepth, graphFrame,     graphLayout, graphLevel, graphNodeRect, graphReachAnchor,
-    graphSeed, positionGraph, type GraphNode, type GraphPoint,
+    graphBounds, graphBudgetDepth, graphFrame, graphLayout, graphLevel, graphReachAnchor,
+    graphSeed, graphSelection, positionGraph, type GraphNode, type GraphPoint,
   } from "../../graphlayout";
   import { hitOpacity, hitsTitle, overlayViews } from "../../multioverlay";
-  import { fit, isFit, panBy, resize, toUser, wheelZoomFactor, zoomAtClamped, type ViewBox } from "../../viewport";
+  import { fit, resize, type ViewBox } from "../../viewport";
   import { getViewContext } from "../../workspace/context";
 
   let { matrix }: { matrix: Matrix } = $props();
   const helpId = $props.id();
   const { lens, overlays, selection, actions, displays, capabilities } = getViewContext();
-  let canvas: HTMLCanvasElement;
+  let container: HTMLDivElement;
+  let renderer = $state.raw<Core | null>(null);
+  let rendererError = $state("");
+  let syncing = false;
+  let gesture = $state(false);
+  let heldDepth = $state<number | null>(null);
   let width = $state(1);
   let height = $state(1);
   let limit = $state<number | null>(2000);
@@ -41,8 +48,10 @@
   let hover = $state<string | null>(null);
   let colourPin = $state.raw<{ layout: ReturnType<typeof graphLayout>; cell: string } | null>(null);
   let picked = $state<string | null>(null);
+  let nodeSelection = $state.raw<{
+    layout: ReturnType<typeof graphLayout>; ids: ReadonlySet<string>; shared: ViewCell | null;
+  } | null>(null);
   let theme = $state(0);
-  let dpr = $state(1);
   let camera = $state.raw<{ layout: ReturnType<typeof graphLayout>; box: ViewBox; fitWidth: number } | null>(null);
   let coordinates = $state.raw<{ basis: ReturnType<typeof graphLevel>; points: Map<string, GraphPoint> } | null>(null);
   let pinned = $state.raw<{ layout: ReturnType<typeof graphLayout>; points: Map<string, GraphPoint> } | null>(null);
@@ -68,7 +77,7 @@
   });
   const box = $derived(camera?.layout === layout ? camera.box : fitted);
   // Full chosen detail at fit; zooming out progressively merges back to matrix cells.
-  const depth = $derived(Math.min(layout.maxDepth, Math.max(0,
+  const depth = $derived(heldDepth ?? Math.min(layout.maxDepth, Math.max(0,
     basisDepth + Math.floor(2 * Math.log2((camera?.layout === layout ? camera.fitWidth : fitted.w) / box.w) + 0.5))));
   const level0 = $derived(depth === basisDepth ? basis : graphLevel(layout, depth, edges));
   const level = $derived(positionGraph(layout, basis, level0, points));
@@ -92,10 +101,12 @@
   const multiImpact = $derived(overlays.multi ? overlayViews(
     overlays.selectedOverlays.map((o) => raw ? { ...o, impact: symbolImpact(o.impact) } : o), level.cellMap,
   ) : null);
+  const chosen = $derived(nodeSelection?.layout === layout && nodeSelection.shared === selection.selected
+    && selection.lens === lens.id ? nodeSelection.ids : null);
   const selected = $derived.by(() => {
     if (selection.lens !== lens.id) return new Set<string>();
     const members = new Set(selection.selected?.members ?? []);
-    const ids = raw ? raw.symbols.filter((s) => members.has(s.cell)).map((s) => s.id) : [...members];
+    const ids = chosen ? [...chosen] : raw ? raw.symbols.filter((s) => members.has(s.cell)).map((s) => s.id) : [...members];
     return new Set(ids.flatMap((id) => {
       const mapped = level.cellMap.get(id);
       return mapped ? [mapped] : [];
@@ -229,9 +240,8 @@
   function move(next: ViewBox) {
     camera = { layout, box: next, fitWidth: camera?.layout === layout ? camera.fitWidth : fitted.w };
   }
-  function zoom(factor: number, x = width / 2, y = height / 2) {
-    const p = toUser(box, x, y, width, height);
-    move(zoomAtClamped(box, factor, p.x, p.y, fitted));
+  function zoom(factor: number) {
+    renderer?.zoom({ level: renderer.zoom() * factor, renderedPosition: { x: width / 2, y: height / 2 } });
   }
   export function zoomIn() { zoom(1.5); }
   export function zoomOut() { zoom(1 / 1.5); }
@@ -243,17 +253,26 @@
     camera = null;
     reset++;
   }
-  function activate(node: GraphNode | undefined) {
-    if (!node) return;
-    const symbol = node.cell ? symbols.get(node.cell.id) : undefined;
+  function activate(node: GraphNode | undefined, additive = false) {
+    if (!node && additive) return;
+    const ids = graphSelection(chosen ?? new Set<string>(), node, additive);
+    const anchor = node?.cell && ids.has(node.cell.id) ? node.cell.id : ids.values().next().value;
+    selectNodes(ids, anchor);
+  }
+  function selectNodes(ids: ReadonlySet<string>, anchor = ids.values().next().value) {
+    const symbol = anchor === undefined ? undefined : symbols.get(anchor);
     picked = symbol?.id ?? null;
-    const cell = matrix.cells.find((c) => c.id === (symbol?.cell ?? (raw ? node.group : node.cell?.id)));
-    if (cell) actions.selectCell({ ...cell, label: cell.domain, members: [cell.id] });
+    const cell = matrix.cells.find((c) => c.id === (symbol?.cell ?? anchor));
+    actions.selectCell(cell ? { ...cell, label: cell.domain, members: [cell.id] } : null);
+    nodeSelection = { layout, ids, shared: selection.selected };
   }
   function expand(node: GraphNode | undefined) {
     if (!node || node.cell) return;
-    move({ ...box, x: node.x + node.w / 2 - box.w / 2, y: node.y + node.h / 2 - box.h / 2 });
-    zoomIn();
+    const zoom = (renderer?.zoom() ?? 1) * 1.5;
+    renderer?.viewport({ zoom, pan: {
+      x: width / 2 - (node.x + node.w / 2) * zoom,
+      y: height / 2 - (node.y + node.h / 2) * zoom,
+    } });
   }
   function toggleColourPin(node: GraphNode | undefined) {
     if (!node?.cell) { expand(node); return; }
@@ -261,213 +280,191 @@
   }
 
   onMount(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      const w = Math.max(1, entry.contentRect.width);
-      const h = Math.max(1, entry.contentRect.height);
-      const next = camera?.layout === layout && !isFit(box, fitted) ? resize(box, width, w, h) : null;
-      const fitWidth = camera?.layout === layout ? camera.fitWidth * w / width : 0;
-      width = w;
-      height = h;
-      if (next) camera = { layout, box: next, fitWidth };
-      else camera = null;
-      dpr = window.devicePixelRatio || 1;
+    let cy: Core;
+    try {
+      cy = cytoscape({
+        container, elements: [], style: GRAPH_STYLES,
+        layout: { name: "preset", fit: false },
+        boxSelectionEnabled: true, selectionType: "single",
+        minZoom: 1e-8, maxZoom: 1e8,
+      });
+    } catch (error) {
+      rendererError = `Cannot start Cytoscape: ${String(error)}`;
+      return;
+    }
+    renderer = cy;
+    let disposed = false;
+    let pendingSelection = false;
+    let replaceSelection = false;
+    let previousTap: string | null = null;
+    let doubleTapNode: string | null = null;
+    let anchor: string | undefined;
+    let dragged = false;
+    let dragPoints: ReadonlyMap<string, GraphPoint> = new Map();
+    let dragLevel = level;
+    const starts = new Map<string, GraphPoint>();
+    const syncSelection = () => {
+      if (syncing || pendingSelection) return;
+      pendingSelection = true;
+      queueMicrotask(() => {
+        pendingSelection = false;
+        if (disposed) return;
+        const ids = graphSelectedLeaves(cy, level0, replaceSelection ? new Set() : chosen ?? new Set());
+        selectNodes(ids, anchor && ids.has(anchor) ? anchor : undefined);
+        replaceSelection = false;
+        anchor = undefined;
+      });
+    };
+    cy.on("tap", (event) => {
+      const original: MouseEvent | TouchEvent | undefined = event.originalEvent;
+      const additive = original && (original.shiftKey || original.ctrlKey || original.metaKey || original.altKey);
+      const tapped = event.target === cy ? null : event.target.id();
+      doubleTapNode = !additive && tapped === previousTap ? tapped : null;
+      previousTap = tapped;
+      replaceSelection = !additive;
+      anchor = event.target === cy ? undefined : level.nodes.get(event.target.id())?.cell?.id;
+      syncSelection();
     });
-    observer.observe(canvas);
+    cy.on("select unselect", "node", syncSelection);
+    cy.on("tapstart", () => container.focus({ preventScroll: true }));
+    cy.on("mouseover", "node", (event) => { hover = event.target.id(); });
+    cy.on("mouseout", "node", () => { hover = null; });
+    cy.on("dbltap", "node", (event) => {
+      if (doubleTapNode === event.target.id()) toggleColourPin(level.nodes.get(event.target.id()));
+    });
+    cy.on("viewport", () => {
+      if (syncing) return;
+      const zoom = cy.zoom(), pan = cy.pan();
+      move({ x: -pan.x / zoom, y: -pan.y / zoom, w: width / zoom, h: height / zoom });
+    });
+    cy.on("grabon", () => {
+      move(box);
+      heldDepth = depth;
+      gesture = true;
+      dragged = false;
+      const displayed = new Map(points);
+      cy.nodes().forEach((node) => {
+        if (basis.nodes.has(node.id())) displayed.set(node.id(), { ...node.position() });
+      });
+      dragPoints = displayed;
+      dragLevel = level;
+      starts.clear();
+    });
+    cy.on("grab", "node", (event) => { starts.set(event.target.id(), { ...event.target.position() }); });
+    cy.on("drag", () => { dragged = true; });
+    cy.on("freeon", () => {
+      if (dragged) {
+        const deltas = new Map<string, GraphPoint>();
+        for (const [id, start] of starts) {
+          const point = cy.getElementById(id).position();
+          deltas.set(id, { x: point.x - start.x, y: point.y - start.y });
+        }
+        const moved = graphDragPins(basis, dragLevel, dragPoints, deltas);
+        const pins = new Map(pinned?.layout === layout ? pinned.points : []);
+        for (const [id, point] of moved) pins.set(id, point);
+        pinned = { layout, points: pins };
+        const simulated = [...moved].filter(([id]) => basis.nodes.has(id)).map(([id, point]) => ({ id, ...point }));
+        if (simulated.length) worker?.postMessage({ kind: "pin", nodes: simulated } satisfies ForceRequest);
+      }
+      starts.clear();
+      gesture = false;
+      heldDepth = null;
+    });
+    cy.on("boxstart", () => { move(box); heldDepth = depth; gesture = true; });
+    cy.on("boxend", () => {
+      queueMicrotask(() => {
+        if (disposed) return;
+        syncSelection();
+        gesture = false;
+        heldDepth = null;
+      });
+    });
+    const observer = new ResizeObserver(([entry]) => {
+      const oldWidth = width;
+      width = Math.max(1, entry.contentRect.width);
+      height = Math.max(1, entry.contentRect.height);
+      if (camera?.layout === layout) move(resize(camera.box, oldWidth, width, height));
+      cy.resize();
+    });
+    observer.observe(container);
     const themes = new MutationObserver(() => theme++);
     themes.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
-    const resolutionChanged = () => { dpr = window.devicePixelRatio || 1; };
-    window.addEventListener("resize", resolutionChanged);
-    const offWheel = on(canvas, "wheel", (event) => {
-      event.preventDefault();
-      const p = point(event);
-      zoom(wheelZoomFactor(event.deltaY, event.deltaMode, event.ctrlKey), p.x, p.y);
-    }, { passive: false });
     return () => {
+      disposed = true;
       observer.disconnect();
       themes.disconnect();
-      window.removeEventListener("resize", resolutionChanged);
-      offWheel();
+      cy.destroy();
+      renderer = null;
     };
+  });
+
+  const palette = $derived.by(() => {
+    void theme;
+    if (!renderer) return { rgb: null, error: "" };
+    try { return { rgb: graphColours(container), error: "" }; }
+    catch (error) { return { rgb: null, error: `Graph theme failed: ${String(error)}` }; }
   });
 
   $effect(() => {
-    const data = { frame, box, width, height, dpr, selected, hover, picked, singleImpact, multiImpact, theme, colours, raw, hoverReach, impactOnly };
+    const cy = renderer, rgb = palette.rgb;
+    if (!cy || !rgb || gesture) return;
+    const data = { frame, box, width, selected, hover, picked, singleImpact, multiImpact, colours, raw, hoverReach, impactOnly, fitted };
     const request = requestAnimationFrame(() => {
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        forceError = "Canvas 2D is unavailable on this device. Use the Matrix view instead.";
-        return;
-      }
-      const pixelWidth = Math.round(data.width * data.dpr);
-      const pixelHeight = Math.round(data.height * data.dpr);
-      if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
-      if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
-      ctx.setTransform(data.dpr, 0, 0, data.dpr, 0, 0);
-      ctx.globalAlpha = 1;
-      const styles = getComputedStyle(canvas);
-      const palette = new Map<string, string>();
-      const colour = (token: string) => {
-        let value = palette.get(token);
-        if (value === undefined) {
-          value = styles.getPropertyValue(token).trim();
-          palette.set(token, value);
+      try {
+        const impact = data.multiImpact?.union ?? data.singleImpact;
+        const elements: ElementDefinition[] = data.frame.nodes.map((node) => {
+          const cellId = data.raw && node.cell ? symbols.get(node.cell.id)?.cell : data.raw ? undefined : node.cell?.id;
+          const paint = cellId ? data.colours.get(cellId) : undefined;
+          const changed = impact.changed.has(node.id);
+          const impacted = impact.impacted.has(node.id);
+          const statePaint = graphCellPaint(node.id, `var(${paint?.token ?? "--band-fill"})`,
+            data.hoverReach, data.impactOnly ? impact : null);
+          const stateToken = statePaint.fill.match(/^var\((--[^)]+)\)$/)?.[1];
+          const hits = data.multiImpact?.hits.get(node.id);
+          const bands = !data.impactOnly && hits?.length ? hits.slice(0, 3).map((hit, i) =>
+            `<rect x="${i * 120 / Math.min(3, hits.length)}" width="${120 / Math.min(3, hits.length)}" height="4" fill="${rgb(hits.length > 3 ? "--overlay-multiple" : hit.colour)}" opacity="${hitOpacity(hit)}"/>`).join("") : "";
+          const highlight = node.cell?.id === data.picked || data.selected.has(node.id) || data.hover === node.id;
+          return {
+            group: "nodes", data: {
+              id: node.id, label: node.cell?.label ?? `${node.label} (${node.count})`,
+              width: Math.max(8, Math.min(180, node.w * data.width / data.box.w * 0.85)) * data.box.w / data.width,
+              height: Math.max(8, Math.min(60, node.h * data.width / data.box.w * 0.85)) * data.box.w / data.width,
+              fill: rgb(stateToken ?? paint?.token ?? "--band-fill"), opacity: statePaint.opacity,
+              border: rgb(changed ? "--changed" : impacted ? "--edge-impact" : highlight ? "--foreground" : "--band-stroke"),
+              borderWidth: (highlight || changed ? 2.5 : 0.7) * data.box.w / data.width, aggregate: !node.cell,
+              outlineWidth: 3 * data.box.w / data.width,
+              text: rgb("--foreground"),
+              bands: bands ? `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40">${bands}</svg>`)}` : "none",
+            },
+            position: { x: node.x + node.w / 2, y: node.y + node.h / 2 },
+            selected: data.selected.has(node.id),
+          };
+        });
+        for (const edge of data.frame.edges) {
+          const kind = edgeKind(edge.from, edge.to, data.hoverReach, data.impactOnly ? impact : null);
+          elements.push({ group: "edges", selectable: false, data: {
+            id: `edge/${JSON.stringify([edge.from, edge.to])}`, source: edge.from, target: edge.to,
+            colour: rgb(kind === "fwd" ? "--fwd" : kind === "bwd" ? "--bwd" : kind === "imp" ? "--edge-impact" : "--edge"),
+            opacity: (data.hoverReach || data.impactOnly) && kind === "def" ? 0.06 : 0.6,
+            width: Math.min(2.5, 0.5 + Math.log2(edge.weight + 1) / 4) * data.box.w / data.width,
+          } });
         }
-        return value;
-      };
-      ctx.fillStyle = colour("--background");
-      ctx.fillRect(0, 0, data.width, data.height);
-      const rect = (n: GraphNode) => graphNodeRect(n, data.box, data.width);
-      const nodes = new Map(data.frame.nodes.map((n) => [n.id, n]));
-      const impact = data.multiImpact?.union ?? data.singleImpact;
-      for (const edge of data.frame.edges) {
-        const from = nodes.get(edge.from);
-        const to = nodes.get(edge.to);
-        if (!from || !to) continue;
-        const a = rect(from), b = rect(to);
-        const ax = a.x + a.w / 2, ay = a.y + a.h / 2;
-        const bx = b.x + b.w / 2, by = b.y + b.h / 2;
-        const dx = bx - ax, dy = by - ay;
-        if (dx === 0 && dy === 0) continue;
-        const t = Math.min(1, Math.abs((b.w / 2 + 2) / dx), Math.abs((b.h / 2 + 2) / dy));
-        const tx = bx - dx * t, ty = by - dy * t;
-        const angle = Math.atan2(dy, dx);
-        const kind = edgeKind(edge.from, edge.to, data.hoverReach, data.impactOnly ? impact : null);
-        ctx.strokeStyle = ctx.fillStyle = colour(kind === "fwd" ? "--fwd" : kind === "bwd" ? "--bwd" :
-          kind === "imp" ? "--edge-impact" : "--edge");
-        ctx.globalAlpha = (data.hoverReach || data.impactOnly) && kind === "def" ? 0.06 : 0.6;
-        ctx.lineWidth = Math.min(2.5, 0.5 + Math.log2(edge.weight + 1) / 4);
-        ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(tx, ty);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(tx, ty);
-        ctx.lineTo(tx - 5 * Math.cos(angle - 0.45), ty - 5 * Math.sin(angle - 0.45));
-        ctx.lineTo(tx - 5 * Math.cos(angle + 0.45), ty - 5 * Math.sin(angle + 0.45));
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-      for (const node of data.frame.nodes) {
-        const r = rect(node);
-        const cellId = data.raw && node.cell ? symbols.get(node.cell.id)?.cell : data.raw ? undefined : node.cell?.id;
-        const paint = cellId ? data.colours.get(cellId) : undefined;
-        const changed = impact.changed.has(node.id);
-        const impacted = impact.impacted.has(node.id);
-        const statePaint = graphCellPaint(node.id, `var(${paint?.token ?? "--band-fill"})`,
-          data.hoverReach, data.impactOnly ? impact : null);
-        ctx.fillStyle = colour("--background");
-        ctx.fillRect(r.x, r.y, r.w, r.h);
-        const stateToken = statePaint.fill.match(/^var\((--[^)]+)\)$/)?.[1];
-        ctx.fillStyle = colour(stateToken ?? paint?.token ?? "--band-fill");
-        ctx.globalAlpha = statePaint.opacity;
-        ctx.fillRect(r.x, r.y, r.w, r.h);
-        ctx.globalAlpha = 1;
-        const hits = data.multiImpact?.hits.get(node.id);
-        if (hits?.length && !data.impactOnly) {
-          hits.slice(0, 3).forEach((hit, i) => {
-            ctx.fillStyle = colour(hits.length > 3 ? "--overlay-multiple" : hit.colour);
-            ctx.globalAlpha = hitOpacity(hit);
-            ctx.fillRect(r.x + r.w * i / Math.min(3, hits.length), r.y, r.w / Math.min(3, hits.length), 3);
-          });
-          ctx.globalAlpha = 1;
+        syncing = true;
+        updateGraph(cy, elements);
+        cy.minZoom(data.width / data.fitted.w * 0.1);
+        const zoom = data.width / data.box.w;
+        const pan = { x: -data.box.x * zoom, y: -data.box.y * zoom };
+        const currentPan = cy.pan();
+        if (Math.abs(cy.zoom() - zoom) > zoom * 1e-10
+          || Math.abs(currentPan.x - pan.x) > 1e-6 || Math.abs(currentPan.y - pan.y) > 1e-6) {
+          cy.viewport({ zoom, pan });
         }
-        const picked = node.cell?.id === data.picked;
-        const highlight = picked || data.selected.has(node.id) || data.hover === node.id;
-        ctx.globalAlpha = statePaint.opacity;
-        ctx.strokeStyle = colour(changed ? "--changed" : impacted ? "--edge-impact" :
-          highlight ? "--foreground" : "--band-stroke");
-        ctx.lineWidth = highlight || changed ? 2.5 : 0.7;
-        ctx.setLineDash(node.cell ? [] : [3, 2]);
-        ctx.strokeRect(r.x, r.y, r.w, r.h);
-        ctx.setLineDash([]);
-        if (r.w >= 72 && r.h >= 28) {
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(r.x + 4, r.y + 1, r.w - 8, r.h - 2);
-          ctx.clip();
-          ctx.fillStyle = colour("--foreground");
-          ctx.font = "11px system-ui";
-          ctx.fillText(node.cell?.label ?? node.label, r.x + 6, r.y + 16);
-          if (r.h >= 44) {
-            ctx.font = "10px system-ui";
-            ctx.fillText(node.cell ? (data.raw ? symbols.get(node.cell.id)?.cell ?? node.group : node.group) :
-              `${node.count} symbols`, r.x + 6, r.y + 31);
-          }
-          ctx.restore();
-        }
-        ctx.globalAlpha = 1;
-      }
+        rendererError = "";
+      } catch (error) { rendererError = `Graph rendering failed: ${String(error)}`; }
+      finally { syncing = false; }
     });
     return () => cancelAnimationFrame(request);
   });
-
-  function point(event: MouseEvent) {
-    const bounds = canvas.getBoundingClientRect();
-    return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
-  }
-  function hit(event: MouseEvent) {
-    const p = point(event);
-    for (let i = frame.nodes.length - 1; i >= 0; i--) {
-      const n = frame.nodes[i];
-      const r = graphNodeRect(n, box, width);
-      if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) return n;
-    }
-  }
-  let drag: {
-    id: number; x: number; y: number; startX: number; startY: number; moved: boolean;
-    nodes: { id: string; x: number; y: number }[]; origin: GraphPoint;
-  } | null = null;
-  function pointerDown(event: PointerEvent) {
-    if (event.button !== 0) return;
-    canvas.focus();
-    canvas.setPointerCapture(event.pointerId);
-    const node = hit(event);
-    const targets: { id: string; x: number; y: number }[] = [];
-    const collect = (n: GraphNode) => {
-      if (basis.nodes.has(n.id) || n.depth > basisDepth) {
-        const positioned = level.nodes.get(n.id);
-        const p = points.get(n.id) ?? (positioned ? { x: positioned.x + positioned.w / 2, y: positioned.y + positioned.h / 2 } : undefined);
-        if (p) targets.push({ id: n.id, ...p });
-      } else for (const child of n.children) collect(child);
-    };
-    if (node) collect(node);
-    const p = point(event);
-    drag = {
-      id: event.pointerId, x: event.clientX, y: event.clientY,
-      startX: event.clientX, startY: event.clientY, moved: false,
-      nodes: targets, origin: toUser(box, p.x, p.y, width, height),
-    };
-    hover = node?.id ?? null;
-  }
-  function pointerMove(event: PointerEvent) {
-    if (drag && drag.id === event.pointerId) {
-      const currentDrag = drag;
-      drag.moved ||= Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 4;
-      if (drag.moved && drag.nodes.length) {
-        // Freeze the camera while dragging; simulation ticks must not auto-fit under the pointer.
-        if (camera?.layout !== layout) move(box);
-        const p = point(event);
-        const world = toUser(box, p.x, p.y, width, height);
-        const moved = currentDrag.nodes.map((n) => ({
-          id: n.id, x: n.x + world.x - currentDrag.origin.x, y: n.y + world.y - currentDrag.origin.y,
-        }));
-        const pins = new Map(pinned?.layout === layout ? pinned.points : []);
-        for (const p of moved) pins.set(p.id, p);
-        pinned = { layout, points: pins };
-        const simulated = moved.filter((n) => basis.nodes.has(n.id));
-        if (simulated.length) worker?.postMessage({ kind: "pin", nodes: simulated } satisfies ForceRequest);
-      } else if (drag.moved) move(panBy(box, event.clientX - drag.x, event.clientY - drag.y, width, height));
-      drag.x = event.clientX;
-      drag.y = event.clientY;
-    } else hover = hit(event)?.id ?? null;
-  }
-  function pointerUp(event: PointerEvent) {
-    if (!drag || drag.id !== event.pointerId) return;
-    if (!drag.moved) activate(hit(event));
-    drag = null;
-    canvas.releasePointerCapture(event.pointerId);
-  }
   function keydown(event: KeyboardEvent) {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const keys = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"];
@@ -475,16 +472,19 @@
       const direction = keys.indexOf(event.key) < 2 ? 1 : -1;
       const at = frame.nodes.findIndex((n) => n.id === hover);
       hover = frame.nodes[(at + direction + frame.nodes.length) % frame.nodes.length]?.id ?? null;
-    } else if (event.key === "Enter") activate(focused);
+    } else if (event.key === "Enter") activate(focused, event.shiftKey);
     else if (event.key === "p") toggleColourPin(focused);
     else if (event.key === " ") expand(focused);
     else if (event.key === "+" || event.key === "=") zoomIn();
     else if (event.key === "-") zoomOut();
     else if (event.key === "0") fitView();
-    else if (event.key === "Escape") { colourPin = null; picked = null; actions.selectCell(null); }
+    else if (event.key === "Escape") {
+      colourPin = null; picked = null; nodeSelection = null; actions.selectCell(null);
+      renderer?.nodes().unselect();
+    }
     else if (["w", "a", "s", "d"].includes(event.key)) {
-      move(panBy(box, event.key === "a" ? 80 : event.key === "d" ? -80 : 0,
-        event.key === "w" ? 80 : event.key === "s" ? -80 : 0, width, height));
+      renderer?.panBy({ x: event.key === "a" ? 80 : event.key === "d" ? -80 : 0,
+        y: event.key === "w" ? 80 : event.key === "s" ? -80 : 0 });
     } else return;
     event.preventDefault();
   }
@@ -535,24 +535,21 @@
     <span class="text-muted-foreground" role="status">{loading ? "Loading symbols..." : communityBusy ? "Detecting communities..." : running ? "Arranging..." : "Force layout"}{pinCount ? ` / ${pinCount} pinned` : ""}</span>
   </div>
   <div class="relative min-h-0 min-w-0 flex-1">
-    <canvas
-      bind:this={canvas}
+    <!-- Cytoscape is a keyboard-operated application, not a document element. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div
+      bind:this={container}
       class="absolute inset-0 h-full w-full touch-none outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       aria-label="Code dependency graph"
       aria-describedby={helpId}
+      role="application"
       tabindex="0"
       title={focused ? hitsTitle(focusedTitle,
         multiImpact?.hits.get(focused.id)) : "Drag nodes to pin; drag background to pan; scroll to zoom"}
-      onpointerdown={pointerDown}
-      onpointermove={pointerMove}
-      onpointerup={pointerUp}
-      onpointercancel={() => { drag = null; }}
-      onlostpointercapture={() => { drag = null; }}
       onpointerleave={() => { hover = null; }}
-      ondblclick={(event) => toggleColourPin(hit(event))}
       onkeydown={keydown}
-    ></canvas>
-    {#if pickedSymbol}
+    ></div>
+    {#if pickedSymbol && (chosen?.size ?? 0) <= 1}
       <div class="pointer-events-none absolute top-2 right-2 max-w-[85%] rounded border bg-card/95 px-2 py-1 text-xs">
         <strong>{pickedSymbol.name}</strong> · {pickedSymbol.kind}
         <div class="break-all text-muted-foreground">{pickedSymbol.file}:{pickedSymbol.line}</div>
@@ -562,6 +559,8 @@
     <div class="pointer-events-none absolute bottom-2 left-2 max-w-[95%] rounded border bg-card/95 px-2 py-1 text-xs text-muted-foreground">
       <div>{frame.nodes.length} nodes / {raw?.total_symbols ?? matrix.cells.length} {raw ? "symbols" : "cells"} · {frame.edges.length} directed links</div>
       <div>Drag node to pin · drag background to pan · scroll to zoom</div>
+      <div>Shift-click to toggle · Shift-drag to box-select · drag selected nodes to move them</div>
+      {#if chosen?.size}<div role="status">{chosen.size} {raw ? "symbol" : "cell"}{chosen.size === 1 ? "" : "s"} selected · Escape clears selection</div>{/if}
       <div>Double-click entity to {pinnedColourCell !== null ? "change or release colour pin" : "pin reach colours"}</div>
       <div>{impactOnly ? "Colour: changed symbols / impact distance (1-5+)" : "Colour: matrix cell · existing category palette"}</div>
       <div>Layout: {GRAVITY_MODES.find((m) => m.id === layoutMode)?.label} · {applicationCount} application{applicationCount === 1 ? "" : "s"}</div>
@@ -575,14 +574,16 @@
       {#if !capabilities.symbolGraph}<div>This backend exposes matrix cells only, not symbol dependencies.</div>{/if}
       {#if source.cells.length === 0 && !loading}<div>No symbols in this analysis.</div>{/if}
     </div>
-    {#if loadError || forceError || communityError}
+    {#if loadError || forceError || communityError || rendererError || palette.error}
       <div class="absolute top-2 left-2 flex max-w-[90%] items-center gap-2 rounded border bg-card px-2 py-1 text-xs text-destructive" role="alert">
-        <span>{loadError || forceError || communityError}</span>
+        <span>{loadError || forceError || communityError || rendererError || palette.error}</span>
         <Button size="sm" variant="outline" class="h-6" onclick={() => { retry++; resetLayout(); }}>Retry</Button>
       </div>
     {/if}
     <p id={helpId} class="sr-only">
       Arrow keys browse visible nodes; Enter selects a symbol and its matrix cell. Space expands a group.
+      Shift-click or Shift-Enter toggles nodes in a group selection. Drag a selected node to move the group.
+      Shift-drag the background to draw a selection rectangle and add enclosed visible nodes.
       Double-click an entity or press P to pin its reach colours; repeat to unpin.
       Plus and minus zoom. W A S D pan; 0 fits the graph; Escape clears selection and the colour pin.
       Drag nodes to move and pin them; Reset layout releases pins. Only links between visible nodes are drawn.

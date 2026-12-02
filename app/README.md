@@ -73,12 +73,26 @@ selection, matrix colours and colour pins remain. Cross-group edges are retained
 with weaker springs. Gravity targets are aggregated onto the bounded simulation
 frontier, so loading all symbols does not create one force per source symbol.
 
+**Shift-click** nodes (or use **Shift-Enter** with keyboard focus) to toggle them
+in a graph-local selection; clicking normally replaces it, and Escape or clicking
+the background clears it. Collapsed groups select their represented symbols.
+Drag a selected node to move and pin the selected group together. Selection
+survives zoom and layout changes; the Details panel follows the last selected
+entity's matrix cell.
+
+**Shift-drag the background** draws a selection rectangle and adds enclosed visible
+nodes to the selection, including collapsed groups. Release to select.
+Without Shift, background dragging still pans the graph.
+
 Weighted, directed **Louvain community detection** runs in a worker using
 `graphology-communities-louvain`; densely connected symbols form the LOD groups,
 independently of their matrix colours. Singleton communities are batched by matrix
 cell. The force-directed layout runs in another worker using `d3-force`'s Barnes-Hut
-many-body force. Canvas rendering, viewport culling and zoom-dependent grouping
-avoid a DOM element per symbol. A bounded frontier (2,000 representatives for an
+many-body force. Cytoscape.js owns rendering, pan/zoom, box selection and group
+dragging; its Canvas renderer, viewport culling and zoom-dependent grouping avoid
+a DOM element per symbol. The dependency replaces the custom renderer and pointer
+gestures while retaining the existing worker layouts and LOD hierarchy.
+A bounded frontier (2,000 representatives for an
 all-symbol graph) is simulated; zooming in reveals all its members around those
 anchors, including symbols beyond the simulation budget. Zooming out merges
 symbols back into communities without restarting the simulation.

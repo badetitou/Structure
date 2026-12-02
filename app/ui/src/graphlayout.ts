@@ -200,18 +200,6 @@ export function intersects(node: Pick<GraphNode, "x" | "y" | "w" | "h">, box: Vi
     node.y + node.h >= box.y && node.y <= box.y + box.h;
 }
 
-/** Screen-space node bounds, shared by Canvas painting and pointer hit testing. */
-export function graphNodeRect(node: GraphNode, box: ViewBox, paneWidth: number) {
-  const scale = paneWidth / box.w;
-  const w = Math.max(8, Math.min(180, node.w * scale * 0.85));
-  const h = Math.max(8, Math.min(60, node.h * scale * 0.85));
-  return {
-    x: (node.x + node.w / 2 - box.x) * scale - w / 2,
-    y: (node.y + node.h / 2 - box.y) * scale - h / 2,
-    w, h,
-  };
-}
-
 /** Only the bounded detail frontier is scanned, never the underlying symbol graph. */
 export function graphFrame(_layout: GraphLayout, level: GraphLevel, box: ViewBox) {
   const nodes: GraphNode[] = [];
@@ -297,4 +285,27 @@ export function graphBounds(nodes: Iterable<GraphNode>): ViewBox {
   return Number.isFinite(minX)
     ? { x: minX - 40, y: minY - 40, w: maxX - minX + 80, h: maxY - minY + 80 }
     : { x: 0, y: 0, w: 1, h: 1 };
+}
+
+function graphMembers(node: GraphNode): string[] {
+  const members: string[] = [];
+  const visit = (n: GraphNode) => {
+    if (n.cell) members.push(n.cell.id);
+    else for (const child of n.children) visit(child);
+  };
+  visit(node);
+  return members;
+}
+
+/** Selection uses leaf ids so it survives zooming between symbols and groups. */
+export function graphSelection(current: ReadonlySet<string>, node: GraphNode | undefined, additive: boolean): Set<string> {
+  const next = new Set(additive ? current : []);
+  if (!node) return next;
+  const members = graphMembers(node);
+  const remove = additive && members.every((id) => next.has(id));
+  for (const id of members) {
+    if (remove) next.delete(id);
+    else next.add(id);
+  }
+  return next;
 }

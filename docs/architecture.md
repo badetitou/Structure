@@ -152,7 +152,9 @@ dirigées, avec la cellule de la lens comme couleur (palette catégorielle exist
 `Session::symbol_graph` projette l'analyse en cache, avec génération
 et snapshot vérifiés, vers une réponse bornée et des totaux explicites ; l'option
 explicite `all` retire les limites de symboles et d'arêtes.
-Le rendu Canvas et le worker de placement `d3-force` restent côté UI.
+Le rendu Canvas de Cytoscape.js et le worker de placement `d3-force` restent côté UI.
+Cytoscape gère la caméra, la sélection multiple et rectangulaire et le déplacement
+des groupes ; la hiérarchie LOD et les épingles restent indépendantes du moteur de rendu.
 Les communautés Louvain pondérées et dirigées sont calculées dans un worker séparé
 (`graphology-communities-louvain`) sur tout le graphe chargé. Le placement utilise
 Barnes-Hut, sans comparaison de toutes les paires ; déplacer un nœud l'épingle,

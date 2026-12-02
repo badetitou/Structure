@@ -7,6 +7,22 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-02
+
+### Added
+
+- Shift-click graph nodes to toggle a group selection, then drag a selected node
+  to move the group together. Shift-Enter provides the keyboard equivalent;
+  Escape clears the selection.
+- Shift-drag the background to draw a selection rectangle and add enclosed visible nodes.
+  Normal background dragging continues to pan.
+
+### Changed
+
+- Replace the custom graph renderer and pointer gestures with Cytoscape.js in
+  both the desktop app and web extension, retaining worker-based force layouts,
+  level of detail, matrix colours, impacts and pins.
+
 ## [0.3.2] - 2026-12-02
 
 ### Added
@@ -198,7 +214,8 @@ First public release: a proof of concept, local only.
   GitHub release and, when the store secrets are set, submits it to Firefox
   Add-ons and the Chrome Web Store.
 
-[Unreleased]: https://github.com/badetitou/Structure/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/badetitou/Structure/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/badetitou/Structure/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/badetitou/Structure/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/badetitou/Structure/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/badetitou/Structure/compare/v0.2.3...v0.3.0

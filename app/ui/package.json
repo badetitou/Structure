@@ -1,7 +1,7 @@
 {
   "name": "structure-ui",
   "private": true,
-  "version": "0.3.2",
+  "version": "0.3.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,6 +19,7 @@
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "bits-ui": "^2.20.6",
     "clsx": "^2.1.1",
+    "cytoscape": "^3.35.0",
     "d3-force": "^3.0.0",
     "dockview": "8.7.1",
     "graphology": "^0.26.0",

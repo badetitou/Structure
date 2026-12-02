@@ -4,7 +4,7 @@ import { BWD, FWD, edgeKind, hoverCellPaint } from "./cellstate";
 import { adjacency, reach } from "./graph";
 import {
   GRAPH_EDGE_LIMIT, GRAPH_NODE_LIMIT, graphBounds, graphBudgetDepth, graphFrame,
-  graphLayout, graphLevel, graphReachAnchor, graphSeed, positionGraph,
+  graphLayout, graphLevel, graphReachAnchor, graphSeed, graphSelection, positionGraph,
 } from "./graphlayout";
 
 function matrix(count: number): Matrix {
@@ -22,6 +22,29 @@ function matrix(count: number): Matrix {
 }
 
 describe("graph level of detail", () => {
+  it("replaces a node selection on click and toggles individual symbols on Shift-click", () => {
+    const layout = graphLayout(matrix(4));
+    const first = graphSelection(new Set(), layout.leaves.get("c0"), false);
+    const both = graphSelection(first, layout.leaves.get("c1"), true);
+    expect([...both]).toEqual(["c0", "c1"]);
+    expect([...graphSelection(both, layout.leaves.get("c0"), true)]).toEqual(["c1"]);
+    expect([...graphSelection(both, layout.leaves.get("c2"), false)]).toEqual(["c2"]);
+    expect([...first]).toEqual(["c0"]);
+    expect(graphSelection(both, undefined, false).size).toBe(0);
+    expect(graphSelection(both, undefined, true)).toEqual(both);
+  });
+
+  it("adds or removes a collapsed group without losing selections outside it", () => {
+    const layout = graphLayout(matrix(4));
+    const group = layout.roots[0].children[0];
+    const selected = graphSelection(new Set(["c0", "c3"]), group, true);
+    expect([...selected].sort()).toEqual(["c0", "c1", "c3"]);
+    expect([...graphSelection(selected, group, true)]).toEqual(["c3"]);
+    const detailed = graphLevel(layout, layout.maxDepth, []);
+    expect([...selected].map((id) => detailed.nodes.get(detailed.cellMap.get(id)!)?.cell?.id))
+      .toEqual([...selected]);
+  });
+
   it("preserves every cell and its size through coarse and detailed levels", () => {
     const m = matrix(17);
     const layout = graphLayout(m);
