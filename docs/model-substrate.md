@@ -150,11 +150,11 @@ GWT forbids overloaded remote methods), #124 (`structure-lang-java`,
 `structure-lang-ts`, `structure-lang-pharo` and `structure-scip` are removed;
 `structure-lang` is the detection-only registry; the pipeline builds each unit
 with `model-factory`), #125 (`analyze --members`; wasm analyses in-memory
-Models). Partly: #122 — `structure-model::impact` propagates with
-`model-analysis`, but the app's impact path still propagates on the Graph
-(`structure-highlight`); moving it needs the Model kept with each cached
-analysis. Not done: #126 (no tag: a `v*` tag builds the extension and
-publishes a release).
+Models), #122 (impact propagates with `model-analysis` on the app path:
+`structure-model::reach` walks each project's Model, following cross-project
+`Remote` links level by level; each `Analysis` keeps its Models, and
+`structure-highlight` takes the reach as a callback). Not done: #126 (no tag:
+a `v*` tag builds the extension and publishes a release).
 
 Known gaps, found by the golden tests: TypeScript constructor parameter types
 and property types are not recorded by Model, so `uses` (`HttpClient` is taken

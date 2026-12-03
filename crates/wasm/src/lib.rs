@@ -84,6 +84,7 @@ pub fn detect_languages<'a>(
 
 /// One language of the PR analysed alone.
 struct Part {
+    model: structure_model::Model,
     graph: Graph,
     classification: Classification,
     layers: Layers,
@@ -112,12 +113,37 @@ fn analyze_language(
     let mut matrix = matrix::build(&graph, &classification, &layers, project, 0);
     matrix.warnings = warnings.clone();
     Ok(Part {
+        model,
         graph,
         classification,
         layers,
         matrix,
         warnings,
     })
+}
+
+/// The propagation of an impact over the models of the PR: one entry per
+/// project, its graph-id prefix (`""`, or `<unit>::` in a merged analysis).
+fn reach_over<'a>(
+    models: &'a [(String, structure_model::Model)],
+    graph: &'a Graph,
+    cls: &'a Classification,
+) -> impl Fn(&[String], &structure_ir::highlight::Propagation) -> Result<BTreeMap<String, u32>, String>
++ 'a {
+    move |seeds, propagation| {
+        let projects: Vec<structure_model::Project> = models
+            .iter()
+            .map(|(prefix, model)| structure_model::Project { prefix, model })
+            .collect();
+        let links: Vec<(String, String)> = graph
+            .edges
+            .iter()
+            .filter(|e| e.kind.is_remote())
+            .map(|e| (e.from.clone(), e.to.clone()))
+            .collect();
+        structure_model::reach(&projects, &links, cls, seeds, propagation)
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// Analyse the sources of a PR head (`(path, content)`) against its unified
@@ -141,12 +167,14 @@ pub fn analyze_pr(
     let changes = changes_from_diff(diff);
     if let [lang] = langs.as_slice() {
         let part = analyze_language(structure_lang::frontend(*lang), project, files)?;
+        let models = vec![(String::new(), part.model)];
         let mut impact = impact::compute(
             &part.graph,
             &part.classification,
             &changes,
             base,
             Some(head),
+            &reach_over(&models, &part.graph, &part.classification),
         );
         impact.warnings = part.warnings;
         impact.matrix = Some(part.matrix);
@@ -181,7 +209,9 @@ pub fn analyze_pr(
     let mut merged = MergedClassification::default();
     let mut projects = Vec::with_capacity(parts.len());
     let mut warnings = Vec::new();
+    let mut models: Vec<(String, structure_model::Model)> = Vec::with_capacity(parts.len());
     for (name, part) in names.iter().zip(parts) {
+        models.push((format!("{name}::"), part.model));
         projects.push(Project {
             name: name.clone(),
             root: project.to_string(),
@@ -209,7 +239,14 @@ pub fn analyze_pr(
             })
         })
         .collect();
-    let mut impact = impact::compute(&graph, &classification, &unit_changes, base, Some(head));
+    let mut impact = impact::compute(
+        &graph,
+        &classification,
+        &unit_changes,
+        base,
+        Some(head),
+        &reach_over(&models, &graph, &classification),
+    );
     let mut changed: Vec<String> = changes.into_iter().map(|c| c.file).collect();
     changed.sort();
     changed.dedup();

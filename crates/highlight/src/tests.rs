@@ -124,12 +124,6 @@ const CALLERS: Propagation = Propagation {
     max_depth: None,
 };
 
-fn by_id(g: &Graph, m: BTreeMap<u32, u32>) -> BTreeMap<String, u32> {
-    m.into_iter()
-        .map(|(i, d)| (g.symbols[i as usize].id.clone(), d))
-        .collect()
-}
-
 #[test]
 fn resolve_symbol_lifts_to_top_level() {
     let g = graph(
@@ -228,90 +222,6 @@ fn resolve_qualified_by_id_then_name() {
     );
     assert_eq!(r(qualified("Bar", None, Some(7))), Resolution::Unresolved);
     assert_eq!(r(qualified("Nope", None, None)), Resolution::Unresolved);
-}
-
-#[test]
-fn propagate_callers_returns_non_seed_distances() {
-    let (g, _) = fixture();
-    let index = HighlightIndex::new(&g);
-    let got = by_id(&g, propagate(&index, &idx(&g, &["Mapper"]), CALLERS));
-    assert_eq!(
-        got,
-        BTreeMap::from([("Service".into(), 1), ("Action".into(), 2)])
-    );
-    // A seed reached from another seed stays out; distances are shortest.
-    let got = by_id(
-        &g,
-        propagate(&index, &idx(&g, &["Mapper", "Service"]), CALLERS),
-    );
-    assert_eq!(got, BTreeMap::from([("Action".into(), 1)]));
-    // No callers, no seeds: nothing.
-    assert!(propagate(&index, &idx(&g, &["Lonely"]), CALLERS).is_empty());
-    assert!(propagate(&index, &BTreeSet::new(), CALLERS).is_empty());
-}
-
-#[test]
-fn propagate_callees_none_and_max_depth() {
-    let (g, _) = fixture();
-    let index = HighlightIndex::new(&g);
-    let callees = Propagation {
-        direction: Direction::Callees,
-        max_depth: None,
-    };
-    let got = by_id(&g, propagate(&index, &idx(&g, &["Action"]), callees));
-    // `ext:foo` is not a graph symbol.
-    assert_eq!(
-        got,
-        BTreeMap::from([("Service".into(), 1), ("Mapper".into(), 2)])
-    );
-    let none = Propagation {
-        direction: Direction::None,
-        max_depth: None,
-    };
-    assert!(propagate(&index, &idx(&g, &["Mapper"]), none).is_empty());
-    let depth = |max_depth| Propagation {
-        direction: Direction::Callers,
-        max_depth: Some(max_depth),
-    };
-    assert!(propagate(&index, &idx(&g, &["Mapper"]), depth(0)).is_empty());
-    assert_eq!(
-        by_id(&g, propagate(&index, &idx(&g, &["Mapper"]), depth(1))),
-        BTreeMap::from([("Service".into(), 1)])
-    );
-    assert_eq!(
-        by_id(&g, propagate(&index, &idx(&g, &["Mapper"]), depth(2))),
-        BTreeMap::from([("Service".into(), 1), ("Action".into(), 2)])
-    );
-}
-
-#[test]
-fn propagate_terminates_on_cycles() {
-    let g = graph(
-        vec![
-            sym("A", None, "A.java", 0, 5),
-            sym("B", None, "B.java", 0, 5),
-            sym("C", None, "C.java", 0, 5),
-        ],
-        vec![
-            edge("A", "B", EdgeKind::Call),
-            edge("B", "C", EdgeKind::Call),
-            edge("C", "A", EdgeKind::Call),
-            edge("A", "A", EdgeKind::Call),
-        ],
-    );
-    let index = HighlightIndex::new(&g);
-    assert_eq!(
-        by_id(&g, propagate(&index, &idx(&g, &["A"]), CALLERS)),
-        BTreeMap::from([("C".into(), 1), ("B".into(), 2)])
-    );
-    let callees = Propagation {
-        direction: Direction::Callees,
-        max_depth: None,
-    };
-    assert_eq!(
-        by_id(&g, propagate(&index, &idx(&g, &["A"]), callees)),
-        BTreeMap::from([("B".into(), 1), ("C".into(), 2)])
-    );
 }
 
 fn hs(id: &str, role: Role, distance: u32) -> HighlightedSymbol {
@@ -430,7 +340,16 @@ fn highlight_composes_the_steps() {
         ],
         propagate: CALLERS,
     };
-    let h = highlight(&g, &c, &index, &request);
+    // The callback is the propagation: it sees the resolved seeds and
+    // answers the reached ones, which highlight turns into symbols and cells.
+    let reach = |seeds: &[String], _: &Propagation| {
+        assert_eq!(seeds, ["Mapper", "Lonely"]);
+        Ok(BTreeMap::from([
+            ("Service".to_string(), 1),
+            ("Action".to_string(), 2),
+        ]))
+    };
+    let h = highlight(&g, &c, &index, &request, &reach);
     assert_eq!(h.source, source);
     // Mapper is seeded twice: the strongest role wins.
     assert_eq!(
@@ -459,7 +378,7 @@ fn highlight_composes_the_steps() {
     );
     assert!(h.warnings.is_empty());
     // Same request, same output.
-    assert_eq!(highlight(&g, &c, &index, &request), h);
+    assert_eq!(highlight(&g, &c, &index, &request, &reach), h);
 }
 
 #[test]
@@ -482,11 +401,13 @@ fn highlight_warns_on_ambiguous_names() {
         }],
         propagate: CALLERS,
     };
+    let nothing = |_: &[String], _: &Propagation| Ok(BTreeMap::new());
     let h = highlight(
         &g,
         &Classification::default(),
         &HighlightIndex::new(&g),
         &request,
+        &nothing,
     );
     assert!(h.symbols.is_empty());
     assert_eq!(h.unresolved, [qualified("Foo", None, None)]);
@@ -494,10 +415,31 @@ fn highlight_warns_on_ambiguous_names() {
 }
 
 #[test]
+fn a_failed_propagation_is_a_warning() {
+    let (g, c) = fixture();
+    let request = HighlightRequest {
+        source: SourceInfo {
+            kind: "test".into(),
+            label: "a test".into(),
+        },
+        seeds: vec![Seed {
+            anchor: Anchor::Symbol {
+                id: "Mapper".into(),
+            },
+            role: Role::Changed,
+        }],
+        propagate: CALLERS,
+    };
+    let fails = |_: &[String], _: &Propagation| Err("model gone".to_string());
+    let h = highlight(&g, &c, &HighlightIndex::new(&g), &request, &fails);
+    assert_eq!(h.symbols, [hs("Mapper", Role::Changed, 0)]);
+    assert_eq!(h.warnings, ["impact propagation failed: model gone"]);
+}
+
+#[test]
 fn default_index_highlights_nothing() {
     let (g, _) = fixture();
     let index = HighlightIndex::default();
-    assert!(propagate(&index, &BTreeSet::from([0]), CALLERS).is_empty());
     assert_eq!(
         resolve(
             &g,

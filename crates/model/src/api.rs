@@ -2,8 +2,7 @@
 
 use crate::adapter;
 use crate::error::StructureError;
-use model_analysis::{Direction, PropagateOptions, Propagation};
-use model_core::{EntityId, Model, RelationKind};
+use model_core::Model;
 use std::collections::{BTreeMap, HashMap};
 use structure_classify::classify::RuleSet;
 use structure_classify::layers::Layers;
@@ -240,107 +239,4 @@ fn kind_label(kind: SymbolKind) -> &'static str {
         SymbolKind::Field => "field",
         SymbolKind::Function => "function",
     }
-}
-
-/// The default impact propagation: callers of the seeds over calls,
-/// references and interface dispatch (`Overrides`, `Implements`).
-pub fn default_impact_options() -> PropagateOptions {
-    PropagateOptions {
-        kinds: vec![
-            RelationKind::Calls,
-            RelationKind::References,
-            RelationKind::Overrides,
-            RelationKind::Implements,
-        ],
-        direction: Direction::Callers,
-        max_depth: None,
-    }
-}
-
-/// A top-level entity reached by an impact, with its distance from the seeds.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImpactedSymbol {
-    pub key: String,
-    pub distance: usize,
-}
-
-/// A cell reached by an impact: the closest of its reached members.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImpactedCell {
-    pub id: String,
-    pub layer: LayerId,
-    pub domain: String,
-    pub distance: usize,
-}
-
-/// Result of [`impact`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModelImpact {
-    pub symbols: Vec<ImpactedSymbol>,
-    pub cells: Vec<ImpactedCell>,
-    /// Seed keys that name no entity of the model.
-    pub unresolved: Vec<String>,
-}
-
-/// Propagates `seeds` (entity keys) over the Model's relations with
-/// `model-analysis`, then projects the reached entities onto the top-level
-/// placed entities and their cells.
-pub fn impact(
-    model: &Model,
-    cls: &Classification,
-    seeds: &[&str],
-    options: &PropagateOptions,
-) -> Result<ModelImpact, StructureError> {
-    let mut ids: Vec<EntityId> = Vec::new();
-    let mut unresolved = Vec::new();
-    for s in seeds {
-        match model.by_key(s) {
-            Some(e) => ids.push(e.id()),
-            None => unresolved.push((*s).to_string()),
-        }
-    }
-    let analysis = Propagation {
-        seeds: ids,
-        options: options.clone(),
-    };
-    let result = model_analysis::run(&analysis, model)
-        .map_err(|e| StructureError::Analysis(format!("{e:#}")))?;
-
-    let mut best: BTreeMap<String, usize> = BTreeMap::new();
-    for (id, distance) in result.reached() {
-        let Some(e) = model.entity(id) else { continue };
-        let top = std::iter::once(e)
-            .chain(e.ancestors())
-            .find(|x| cls.placements.contains_key(x.key()));
-        if let Some(t) = top {
-            best.entry(t.key().to_string())
-                .and_modify(|d| *d = (*d).min(distance))
-                .or_insert(distance);
-        }
-    }
-    let mut cells: BTreeMap<(LayerId, String), usize> = BTreeMap::new();
-    for (key, &distance) in &best {
-        if let Some((layer, domain)) = placement_cell(cls, key) {
-            cells
-                .entry((layer, domain))
-                .and_modify(|d| *d = (*d).min(distance))
-                .or_insert(distance);
-        }
-    }
-    Ok(ModelImpact {
-        symbols: best
-            .into_iter()
-            .map(|(key, distance)| ImpactedSymbol { key, distance })
-            .collect(),
-        cells: cells
-            .into_iter()
-            .map(|((layer, domain), distance)| ImpactedCell {
-                id: Cell::id_for(&layer, &domain),
-                layer,
-                domain,
-                distance,
-            })
-            .collect(),
-        unresolved,
-    })
 }

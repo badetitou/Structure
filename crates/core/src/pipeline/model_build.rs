@@ -4,6 +4,7 @@
 //! classifier's graph by `structure-model`.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Context, bail};
 use model_factory::BuildOptions;
@@ -22,9 +23,11 @@ pub(super) fn model_language(lang: Language) -> &'static str {
     }
 }
 
-/// The graph of a unit, with what the build reported.
+/// The graph of a unit, with its model and what the build reported.
 pub(super) struct Built {
     pub graph: Graph,
+    /// The model the graph was read from (kept for impacts).
+    pub model: Arc<structure_model::Model>,
     pub warnings: Vec<String>,
     /// For the metrics phase: what the indexer step did.
     pub note: String,
@@ -94,6 +97,7 @@ pub(super) fn build(
     .with_context(|| format!("reading the model of {}", root.display()))?;
     Ok(Built {
         graph,
+        model: Arc::new(build.model),
         warnings,
         note,
     })

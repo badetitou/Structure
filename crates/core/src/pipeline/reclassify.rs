@@ -60,6 +60,7 @@ pub fn reclassify(a: &Analysis) -> anyhow::Result<Analysis> {
     m.warnings = old.warnings.clone();
     Ok(Analysis {
         graph: a.graph.clone(),
+        models: a.models.clone(),
         roots: a.roots.clone(),
         classification,
         matrix: m,

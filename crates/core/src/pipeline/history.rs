@@ -119,6 +119,7 @@ pub(super) fn compute(
         mapped.as_deref().unwrap_or(&changes),
         base,
         head,
+        &|seeds, propagation| analysis.reach(seeds, propagation),
     );
     if mapped.is_some() {
         let mut files: Vec<String> = changes.into_iter().map(|c| c.file).collect();

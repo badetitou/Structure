@@ -35,6 +35,11 @@ browser extension and attaches it to the GitHub release.
   `HttpClient`, since Model does not record constructor parameter types.
 - The wasm analysis of a pull request runs on an in-memory Model
   (`structure-model`), with TypeScript decorators read from the sources.
+- Impact propagation runs on `model-analysis` in the app, the pipeline's history
+  impacts and the wasm analysis (`structure-model::reach`). Cross-project links (HTTP,
+  GWT RPC) are followed between the Models. `structure-highlight::highlight` takes
+  the reach as a callback, and its Graph-based `propagate` is removed. Each
+  analysis keeps its Models in memory.
 
 ### Removed
 

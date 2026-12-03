@@ -17,11 +17,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::bail;
 
-use super::{Analysis, Options, analyze_unit, project_name};
+use super::{Analysis, Options, ProjectModel, analyze_unit, project_name};
 use crate::ir::{Graph, Language};
 use crate::matrix;
 use crate::model::{Matrix, Progress, Project};
-use structure_classify::merge::{MergedClassification, append_graph, merge_layers};
+use structure_classify::merge::{MergedClassification, append_graph, merge_layers, prefix_id};
 
 /// Root dir names, suffixed `-2`, `-3`... when they clash.
 #[cfg(test)]
@@ -211,6 +211,7 @@ fn merge(units: &[Unit], parts: Vec<Analysis>) -> Analysis {
     };
     let mut merged = MergedClassification::default();
     let mut projects: Vec<Project> = vec![];
+    let mut models: Vec<ProjectModel> = vec![];
     let mut warnings: Vec<String> = vec![];
     let mut metrics = crate::metrics::Metrics::default();
     // The first root's link stats only (not summed, not a later root's).
@@ -224,6 +225,10 @@ fn merge(units: &[Unit], parts: Vec<Analysis>) -> Analysis {
             language: a.graph.language,
         });
         // Remote edges are linked again on the merged graph below.
+        models.extend(a.models.into_iter().map(|m| ProjectModel {
+            prefix: prefix_id(name, &m.prefix),
+            model: m.model,
+        }));
         append_graph(&mut graph, name, std::sync::Arc::unwrap_or_clone(a.graph));
         let mut sizes: BTreeMap<String, usize> = BTreeMap::new();
         for c in &a.matrix.cells {
@@ -245,6 +250,7 @@ fn merge(units: &[Unit], parts: Vec<Analysis>) -> Analysis {
     matrix.warnings = warnings.clone();
     Analysis {
         graph: std::sync::Arc::new(graph),
+        models,
         roots,
         classification,
         matrix,

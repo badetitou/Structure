@@ -4,8 +4,8 @@ use model_core::{
     EntityKind, LanguageId, Model, ModelBuilder, Provenance, Range, RelationKind, Value,
 };
 use structure_model::{
-    GraphOptions, Language, Lens, StructureError, builtin_rules, classify, default_impact_options,
-    graph, impact, matrix, parse_rules,
+    GraphOptions, Language, Lens, StructureError, builtin_rules, classify, graph, matrix,
+    parse_rules,
 };
 
 /// com.acme.order: `OrderService` (@Service) calls `OrderRepository.save`
@@ -167,39 +167,6 @@ fn graph_view_nodes_and_aggregated_edges() {
     .unwrap();
     assert_eq!(limited.nodes.len(), 1);
     assert!(limited.edges.is_empty(), "no edge between kept nodes");
-}
-
-#[test]
-fn impact_walks_callers_and_projects_onto_cells() {
-    let model = order_model();
-    let rules = builtin_rules(Language::Java).unwrap();
-    let cls = classify(&model, &rules, Lens::LayerDomain).unwrap();
-    let out = impact(
-        &model,
-        &cls,
-        &["java:com.acme.order.OrderRepository#save", "java:missing"],
-        &default_impact_options(),
-    )
-    .unwrap();
-    assert_eq!(out.unresolved, vec!["java:missing".to_string()]);
-    let repo_cell = out
-        .cells
-        .iter()
-        .find(|c| c.layer.as_str() == "persistence")
-        .unwrap();
-    assert_eq!(repo_cell.distance, 0);
-    let svc_cell = out
-        .cells
-        .iter()
-        .find(|c| c.layer.as_str() == "business")
-        .unwrap();
-    assert_eq!(svc_cell.distance, 1);
-    let svc = out
-        .symbols
-        .iter()
-        .find(|s| s.key.ends_with("OrderService"))
-        .unwrap();
-    assert_eq!(svc.distance, 1);
 }
 
 #[test]

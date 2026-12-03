@@ -24,6 +24,7 @@ use std::time::Instant;
 use anyhow::{Context, bail};
 
 use crate::classify::{RuleSet, classify};
+use crate::highlight::Propagation;
 use crate::impact::ImpactIndex;
 use crate::ir::{Graph, Language};
 use crate::layers::Layers;
@@ -89,6 +90,9 @@ pub struct Analysis {
     /// Declared layers of the rules used (merged across roots, see
     /// [`analyze_many`]); the matrix only lists the ones it places symbols in.
     pub layers: Layers,
+    /// The models the graph was read from, one per project: a project's model
+    /// keys are the graph ids without its `prefix` (see [`ProjectModel`]).
+    pub models: Vec<ProjectModel>,
     /// Built from `graph` on the first impact (see [`Analysis::impact_index`]);
     /// shared with every analysis holding the same `graph` ([`reclassify`]).
     impact_index: Arc<OnceLock<ImpactIndex>>,
@@ -97,7 +101,52 @@ pub struct Analysis {
     lenses: Arc<lens::LensCache>,
 }
 
+/// The model of one project of an analysis. Graph ids of its symbols are its
+/// model keys prefixed by `prefix`: empty for one project, `<name>::` in a
+/// merged analysis.
+#[derive(Clone)]
+pub struct ProjectModel {
+    pub prefix: String,
+    pub model: Arc<structure_model::Model>,
+}
+
+impl std::fmt::Debug for ProjectModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProjectModel")
+            .field("prefix", &self.prefix)
+            .field("entities", &self.model.entity_count())
+            .finish()
+    }
+}
+
 impl Analysis {
+    /// Propagation of an impact over the models and the cross-project links
+    /// of this analysis (see `structure_model::reach`): the callback of
+    /// [`impact::compute_with`].
+    pub fn reach(
+        &self,
+        seeds: &[String],
+        propagation: &Propagation,
+    ) -> Result<std::collections::BTreeMap<String, u32>, String> {
+        let projects: Vec<structure_model::Project> = self
+            .models
+            .iter()
+            .map(|p| structure_model::Project {
+                prefix: &p.prefix,
+                model: &p.model,
+            })
+            .collect();
+        let links: Vec<(String, String)> = self
+            .graph
+            .edges
+            .iter()
+            .filter(|e| e.kind.is_remote())
+            .map(|e| (e.from.clone(), e.to.clone()))
+            .collect();
+        structure_model::reach(&projects, &links, &self.classification, seeds, propagation)
+            .map_err(|e| e.to_string())
+    }
+
     /// Stats of the HTTP linker, if it ran (several roots).
     pub fn http_stats(&self) -> Option<&crate::http_link::HttpLinkStats> {
         crate::linker::http_stats(&self.remote_links)
@@ -254,6 +303,7 @@ fn analyze_unit(
     let reuse = !opts.reindex && !opts.exact && from_cache;
     let built = model_build::build(root, lang, opts, reuse, progress)?;
     warnings.extend(built.warnings);
+    let model = built.model;
     let mut graph = built.graph;
     metrics.phase("model", t, Some(&built.note));
     let remote_links = crate::linker::run(&mut graph, false);
@@ -277,6 +327,10 @@ fn analyze_unit(
 
     Ok(Analysis {
         graph: Arc::new(graph),
+        models: vec![ProjectModel {
+            prefix: String::new(),
+            model,
+        }],
         roots: vec![root.to_path_buf()],
         classification,
         matrix,

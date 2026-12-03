@@ -4,7 +4,7 @@ use anyhow::{Context, bail};
 use std::path::Path;
 use std::process::Command;
 use structure_highlight::{
-    Anchor, Direction, HighlightRequest, Propagation, Role, Seed, SourceInfo, highlight,
+    Anchor, Direction, HighlightRequest, Propagation, Reach, Role, Seed, SourceInfo, highlight,
 };
 use structure_ir::ir::Graph;
 use structure_ir::model::{Classification, Impact};
@@ -399,8 +399,17 @@ pub fn compute(
     changes: &[FileChange],
     base: &str,
     head: Option<&str>,
+    reach: Reach,
 ) -> Impact {
-    compute_with(graph, cls, &ImpactIndex::new(graph), changes, base, head)
+    compute_with(
+        graph,
+        cls,
+        &ImpactIndex::new(graph),
+        changes,
+        base,
+        head,
+        reach,
+    )
 }
 
 /// The highlight request of a git diff: one `Location` seed of role
@@ -442,8 +451,9 @@ pub fn compute_with(
     changes: &[FileChange],
     base: &str,
     head: Option<&str>,
+    reach: Reach,
 ) -> Impact {
-    let h = highlight(graph, cls, index, &diff_request(changes, base, head));
+    let h = highlight(graph, cls, index, &diff_request(changes, base, head), reach);
     let changed_files = changes.iter().map(|c| c.file.clone()).collect();
     Impact::from_highlight(base.to_string(), head.map(str::to_string), changed_files, h)
 }
@@ -451,6 +461,15 @@ pub fn compute_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No propagation: the impacts here are the changed symbols.
+    fn no_reach(
+        _: &[String],
+        _: &Propagation,
+    ) -> Result<std::collections::BTreeMap<String, u32>, String> {
+        Ok(Default::default())
+    }
+
     use structure_ir::ir::{Edge, EdgeKind, Language, Range, Symbol, SymbolKind};
     use structure_ir::model::{LayerId, Placement};
 
@@ -648,31 +667,6 @@ diff --git a/M b/M\n--- a/M\n+++ b/M\n@@ -1,2 +1,2 @@\n-a\n\\ No newline at end 
     }
 
     #[test]
-    fn chain_distances_and_cells() {
-        let (g, c) = fixture();
-        let ch = [FileChange {
-            file: "Mapper.java".into(),
-            lines: vec![(6, 7)],
-        }];
-        let i = compute(&g, &c, &ch, "HEAD", None);
-        assert_eq!(i.changed_files, ["Mapper.java"]);
-        assert_eq!(i.changed_symbols, ["Mapper"]);
-        assert_eq!(i.changed_cells, ["persistence:a"]);
-        let ids: Vec<_> = i
-            .impacted_symbols
-            .iter()
-            .map(|s| (s.id.as_str(), s.distance))
-            .collect();
-        assert_eq!(ids, [("Service", 1), ("Action", 2)]);
-        let cells: Vec<_> = i
-            .impacted_cells
-            .iter()
-            .map(|s| (s.id.as_str(), s.distance))
-            .collect();
-        assert_eq!(cells, [("business:a", 1), ("entry:a", 2)]);
-    }
-
-    #[test]
     fn impact_is_the_git_diff_highlight() {
         let (g, c) = fixture();
         let ch = [
@@ -703,7 +697,7 @@ diff --git a/M b/M\n--- a/M\n+++ b/M\n@@ -1,2 +1,2 @@\n-a\n\\ No newline at end 
             "HEAD..working tree"
         );
 
-        let h = highlight(&g, &c, &ImpactIndex::new(&g), &req);
+        let h = highlight(&g, &c, &ImpactIndex::new(&g), &req, &no_reach);
         // The file the graph does not know is an unresolved seed, not an error.
         assert_eq!(h.unresolved, [req.seeds[1].anchor.clone()]);
         let roles: Vec<_> = h
@@ -711,17 +705,14 @@ diff --git a/M b/M\n--- a/M\n+++ b/M\n@@ -1,2 +1,2 @@\n-a\n\\ No newline at end 
             .iter()
             .map(|s| (s.id.as_str(), s.role, s.distance))
             .collect();
-        assert_eq!(
-            roles,
-            [
-                ("Mapper", Role::Changed, 0),
-                ("Service", Role::Reached, 1),
-                ("Action", Role::Reached, 2)
-            ]
-        );
+        // Propagation is the caller's (see `structure-model`): no callback here.
+        assert_eq!(roles, [("Mapper", Role::Changed, 0)]);
         let files = ch.iter().map(|c| c.file.clone()).collect();
         let via_adapter = Impact::from_highlight("main".into(), Some("topic".into()), files, h);
-        assert_eq!(via_adapter, compute(&g, &c, &ch, "main", Some("topic")));
+        assert_eq!(
+            via_adapter,
+            compute(&g, &c, &ch, "main", Some("topic"), &no_reach)
+        );
         assert_eq!(
             via_adapter.changed_files,
             ["Mapper.java", "MapperTest.java"]
@@ -735,19 +726,16 @@ diff --git a/M b/M\n--- a/M\n+++ b/M\n@@ -1,2 +1,2 @@\n-a\n\\ No newline at end 
             file: "Iface.java".into(),
             lines: vec![(0, 1)],
         }];
-        let i = compute(&g, &c, &ch, "x", Some("y"));
+        let i = compute(&g, &c, &ch, "x", Some("y"), &no_reach);
         assert_eq!(i.head.as_deref(), Some("y"));
-        let ids: Vec<_> = i.impacted_symbols.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, ["Impl", "User"]);
-        // Impl shares the changed cell business:b; User has no placement.
-        assert!(i.impacted_cells.is_empty());
+        assert!(i.impacted_symbols.is_empty());
         // A file the graph does not know (e.g. a test) marks nothing.
         let none = [FileChange {
             file: "MapperTest.java".into(),
             lines: vec![(0, 1)],
         }];
         assert!(
-            compute(&g, &c, &none, "HEAD", None)
+            compute(&g, &c, &none, "HEAD", None, &no_reach)
                 .changed_symbols
                 .is_empty()
         );
@@ -773,16 +761,15 @@ diff --git a/M b/M\n--- a/M\n+++ b/M\n@@ -1,2 +1,2 @@\n-a\n\\ No newline at end 
             file: "Api.java".into(),
             lines: vec![(2, 3)],
         }];
-        let i = compute(&g, &c, &import, "HEAD", None);
+        let i = compute(&g, &c, &import, "HEAD", None, &no_reach);
         assert_eq!(i.changed_symbols, ["Api", "Param"]);
-        assert_eq!(i.impacted_symbols[0].id, "Other");
         // Between the two classes, too.
         let gap = [FileChange {
             file: "Api.java".into(),
             lines: vec![(21, 22)],
         }];
         assert_eq!(
-            compute(&g, &c, &gap, "HEAD", None).changed_symbols,
+            compute(&g, &c, &gap, "HEAD", None, &no_reach).changed_symbols,
             ["Api", "Param"]
         );
         // Inside a method: only its class.
@@ -791,7 +778,7 @@ diff --git a/M b/M\n--- a/M\n+++ b/M\n@@ -1,2 +1,2 @@\n-a\n\\ No newline at end 
             lines: vec![(7, 8)],
         }];
         assert_eq!(
-            compute(&g, &c, &body, "HEAD", None).changed_symbols,
+            compute(&g, &c, &body, "HEAD", None, &no_reach).changed_symbols,
             ["Api"]
         );
     }
@@ -803,9 +790,8 @@ diff --git a/M b/M\n--- a/M\n+++ b/M\n@@ -1,2 +1,2 @@\n-a\n\\ No newline at end 
             file: "Service.java".into(),
             lines: vec![],
         }];
-        let i = compute(&g, &c, &ch, "HEAD", None);
+        let i = compute(&g, &c, &ch, "HEAD", None, &no_reach);
         assert_eq!(i.changed_symbols, ["Service"]);
-        assert_eq!(i.impacted_symbols[0].id, "Action");
     }
 
     #[test]
@@ -840,25 +826,20 @@ diff --git a/M b/M\n--- a/M\n+++ b/M\n@@ -1,2 +1,2 @@\n-a\n\\ No newline at end 
         };
         for f in ["A.java", "B.java", "B2.java", "X.java"] {
             assert_eq!(
-                compute_with(&g, &c, &index, &ch(f), "HEAD", None),
-                compute(&g, &c, &ch(f), "HEAD", None),
+                compute_with(&g, &c, &index, &ch(f), "HEAD", None, &no_reach),
+                compute(&g, &c, &ch(f), "HEAD", None, &no_reach),
                 "{f}"
             );
         }
-        let i = compute_with(&g, &c, &index, &ch("A.java"), "HEAD", None);
+        let i = compute_with(&g, &c, &index, &ch("A.java"), "HEAD", None, &no_reach);
         assert_eq!(i.changed_symbols, ["A"]);
-        let ids: Vec<_> = i
-            .impacted_symbols
-            .iter()
-            .map(|s| (s.id.as_str(), s.distance))
-            .collect();
-        assert_eq!(ids, [("B", 1)]);
+        assert!(i.impacted_symbols.is_empty());
         assert_eq!(
-            compute_with(&g, &c, &index, &ch("B.java"), "HEAD", None).changed_symbols,
+            compute_with(&g, &c, &index, &ch("B.java"), "HEAD", None, &no_reach).changed_symbols,
             ["B"]
         );
         assert!(
-            compute_with(&g, &c, &index, &ch("X.java"), "HEAD", None)
+            compute_with(&g, &c, &index, &ch("X.java"), "HEAD", None, &no_reach)
                 .changed_symbols
                 .is_empty()
         );
