@@ -7,8 +7,23 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
 ### Added
 
+- Graph view, layered layouts: "Layers (rows)" and "Layers × communities" pull every node onto
+  its architectural layer row (and community column). Padded regions can be drawn around
+  Louvain communities.
+- Graph view, conformance: an edge pointing up the layer order is a back-call (red, dashed),
+  an edge skipping a layer is dashed, and two adjacent layers with no direct dependency get a
+  dotted "no dependency" marker. Rows show their back-call count.
+- Graph view, edges: "Focus + violations" (default) draws only violations and the edges around
+  the hovered, reached or selected nodes; "All dependencies" keeps the previous display.
+- Graph view, row height: drag a row border, use the toolbar slider, or set the app-wide default
+  in Options (160–1200, saved).
+- Graph view, selection: right-click an entity to collapse its class (or the classes of the
+  whole selection); "Collapse" and "Expand" (Backspace, Space) act on the whole selection;
+  "Collapse all" folds every class.
 - `structure-model` classifies every language the Model holds instead of failing with
   `STRUCTURE_LANGUAGE_UNSUPPORTED`. Classification is per entity language: a mixed Rust +
   TypeScript Model no longer classifies Rust as TypeScript.

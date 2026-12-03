@@ -883,7 +883,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "structure-classify"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "rayon",
@@ -896,7 +896,7 @@ dependencies = [
 
 [[package]]
 name = "structure-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -907,7 +907,7 @@ dependencies = [
 
 [[package]]
 name = "structure-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "ignore",
@@ -926,7 +926,7 @@ dependencies = [
 
 [[package]]
 name = "structure-git"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "structure-highlight",
@@ -935,7 +935,7 @@ dependencies = [
 
 [[package]]
 name = "structure-highlight"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde_json",
  "structure-ir",
@@ -943,7 +943,7 @@ dependencies = [
 
 [[package]]
 name = "structure-ir"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -953,7 +953,7 @@ dependencies = [
 
 [[package]]
 name = "structure-lang"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "model-lang-pharo",
@@ -962,7 +962,7 @@ dependencies = [
 
 [[package]]
 name = "structure-model"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "criterion",
@@ -983,7 +983,7 @@ dependencies = [
 
 [[package]]
 name = "structure-wasm"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "serde",
