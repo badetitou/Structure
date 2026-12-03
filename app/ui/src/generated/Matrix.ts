@@ -4,6 +4,7 @@ import type { DomainNode } from "./DomainNode";
 import type { EdgeGroup } from "./EdgeGroup";
 import type { KindEdge } from "./KindEdge";
 import type { Language } from "./Language";
+import type { LanguageReport } from "./LanguageReport";
 import type { LayerDef } from "./LayerDef";
 import type { Project } from "./Project";
 import type { Stats } from "./Stats";
@@ -17,6 +18,10 @@ project: string,
  * With several roots: the first root's language (see `projects`).
  */
 language: Language, 
+/**
+ * Every language classified, with its tier; omitted when empty.
+ */
+languages?: Array<LanguageReport>, 
 /**
  * Analysed roots when there are at least two (ids and domains are then
  * prefixed by the project name); omitted for a single root.

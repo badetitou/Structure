@@ -384,7 +384,8 @@ pub fn build_in(
     let files: BTreeSet<&str> = graph.symbols.iter().map(|s| s.file.as_str()).collect();
     Matrix {
         project: project.to_string(),
-        language: graph.language,
+        language: graph.language.clone(),
+        languages: cls.languages.clone(),
         projects: vec![],
         layers: layer_defs,
         domains,
@@ -520,7 +521,9 @@ mod tests {
 
     /// Layers declared by the default Java rules.
     fn java_layers() -> Layers {
-        let (toml, name) = structure_lang::frontend(Language::Java).default_rules();
+        let (toml, name) = structure_lang::frontend(&Language::Java)
+            .unwrap()
+            .default_rules();
         crate::classify::RuleSet::from_embedded(toml, name)
             .unwrap()
             .layers()

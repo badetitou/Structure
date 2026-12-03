@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 structure-ir = { path = "../ir" }
 structure-classify = { path = "../classify" }
+structure-lang = { path = "../lang" }
 model-core.workspace = true
 model-analysis.workspace = true
 model-treesitter.workspace = true

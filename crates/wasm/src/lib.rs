@@ -12,8 +12,9 @@ use structure_classify::merge::{MergedClassification, append_graph, merge_layers
 use structure_git::changes_from_diff;
 use structure_git::impact::{self, FileChange};
 use structure_ir::ir::{Graph, Language};
-use structure_ir::model::{CellSymbols, Classification, Impact, Matrix, Project, SymbolGraph};
-use structure_lang::Frontend;
+use structure_ir::model::{
+    CellSymbols, Classification, Impact, LanguageReport, LanguageTier, Matrix, Project, SymbolGraph,
+};
 
 #[cfg(test)]
 mod sources_ts;
@@ -93,12 +94,12 @@ struct Part {
 }
 
 fn analyze_language(
-    lang: &dyn Frontend,
+    lang: &Language,
     project: &str,
     files: &[(String, String)],
 ) -> anyhow::Result<Part> {
     let warnings = Vec::new();
-    let model = structure_model::model_from_sources(lang.language(), files)
+    let model = structure_model::model_from_sources(lang.clone(), files)
         .with_context(|| format!("parsing {project}"))?;
     let texts: std::collections::HashMap<&str, &str> = files
         .iter()
@@ -106,9 +107,17 @@ fn analyze_language(
         .collect();
     let graph =
         structure_model::to_graph_with(&model, &|file| texts.get(file).map(|t| (*t).to_string()))?;
-    let (toml, name) = lang.default_rules();
+    let (toml, name) = match structure_lang::frontend(lang) {
+        Some(f) => f.default_rules(),
+        None => structure_lang::generic_rules(),
+    };
     let rules = RuleSet::from_embedded(toml, name).context("loading default rules")?;
-    let classification = classify(&graph, &rules, lang.module_separator());
+    let mut classification = classify(&graph, &rules, structure_lang::module_separator(lang));
+    classification.languages = vec![LanguageReport {
+        language: lang.clone(),
+        tier: structure_lang::frontend(lang).map_or(LanguageTier::Generic, |f| f.tier()),
+        skipped: 0,
+    }];
     let layers = rules.layers();
     let mut matrix = matrix::build(&graph, &classification, &layers, project, 0);
     matrix.warnings = warnings.clone();
@@ -166,7 +175,7 @@ pub fn analyze_pr(
     let langs = detect_languages(files.iter().map(|(p, _)| p.as_str()))?;
     let changes = changes_from_diff(diff);
     if let [lang] = langs.as_slice() {
-        let part = analyze_language(structure_lang::frontend(*lang), project, files)?;
+        let part = analyze_language(lang, project, files)?;
         let models = vec![(String::new(), part.model)];
         let mut impact = impact::compute(
             &part.graph,
@@ -188,10 +197,10 @@ pub fn analyze_pr(
     let repo = project.rsplit('/').next().unwrap_or(project);
     let mut names = Vec::with_capacity(langs.len());
     let mut parts = Vec::with_capacity(langs.len());
-    for &lang in &langs {
+    for lang in &langs {
         let name = format!("{repo} ({})", structure_lang::language_id(lang));
-        let part = analyze_language(structure_lang::frontend(lang), project, files)
-            .with_context(|| format!("project {name}"))?;
+        let part =
+            analyze_language(lang, project, files).with_context(|| format!("project {name}"))?;
         names.push(name);
         parts.push(part);
     }
@@ -201,7 +210,7 @@ pub fn analyze_pr(
     };
     let mut graph = Graph {
         root: first.graph.root.clone(),
-        language: first.graph.language,
+        language: first.graph.language.clone(),
         symbols: vec![],
         edges: vec![],
     };
@@ -215,7 +224,7 @@ pub fn analyze_pr(
         projects.push(Project {
             name: name.clone(),
             root: project.to_string(),
-            language: part.graph.language,
+            language: part.graph.language.clone(),
         });
         append_graph(&mut graph, name, part.graph);
         let mut sizes: BTreeMap<String, usize> = BTreeMap::new();
@@ -442,7 +451,7 @@ mod tests {
         let projects: Vec<(&str, Language)> = m
             .projects
             .iter()
-            .map(|p| (p.name.as_str(), p.language))
+            .map(|p| (p.name.as_str(), p.language.clone()))
             .collect();
         assert_eq!(
             projects,

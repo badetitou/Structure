@@ -7,6 +7,32 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- `structure-model` classifies every language the Model holds instead of failing with
+  `STRUCTURE_LANGUAGE_UNSUPPORTED`. Classification is per entity language: a mixed Rust +
+  TypeScript Model no longer classifies Rust as TypeScript.
+- Rust is a dedicated language: structs, enums, unions, traits, aliases and free functions are
+  top-level, methods and `impl` blocks (`Type:` keys) fold into their type, the domain is the
+  crate then the module path, and `crates/lang/rules/rust.toml` ships the usual layers
+  (`entry`, `web`, `domain`, `model`, `infrastructure`, `util`, `test`).
+- Generic tier for any other language (Python today): Model containers as units, module
+  domains, path-based layers (`crates/lang/rules/generic.toml`), `unknown` otherwise.
+- Rules: `languages = [...]` on a rule restricts it to some languages (default: all),
+  `[language.<id>.domain]` sets a language's own default domain, `strategy = "module"` names
+  domains after modules. `builtin_rules_for(&Model)` combines the built-in rules of every
+  language of a Model; `builtin_rules(language)` now applies to that language only.
+- Wire: `Classification.languages` and `Matrix.languages` (`LanguageReport`: language, tier
+  `dedicated` | `generic`, skipped entities); `Language` is open (`rust`, any id as a string).
+- `structure analyze` detects Rust (`Cargo.toml`) and Python (`pyproject.toml`, `setup.py`,
+  `setup.cfg`, `requirements.txt`) and prints the tier of each language.
+
+### Changed
+
+- Breaking (Rust API): `structure_ir::ir::Language` is no longer `Copy` and gains `Rust` and
+  `Other(id)`; `structure_lang::frontend` takes `&Language` and returns an `Option`.
+  The JSON form of the existing languages is unchanged.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

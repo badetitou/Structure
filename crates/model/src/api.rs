@@ -2,38 +2,162 @@
 
 use crate::adapter;
 use crate::error::StructureError;
+use crate::rules;
 use model_core::Model;
 use std::collections::{BTreeMap, HashMap};
 use structure_classify::classify::RuleSet;
 use structure_classify::layers::Layers;
 use structure_classify::lens::Lens;
 use structure_classify::matrix;
-use structure_ir::ir::{EdgeKind, Graph, Symbol, SymbolKind};
+use structure_classify::merge::merge_layers;
+use structure_ir::ir::{EdgeKind, Graph, Language, Symbol, SymbolKind};
 use structure_ir::model::Classification;
 use structure_ir::model::{Cell, KindEdge, LayerId, Matrix};
+use structure_ir::model::{DomainNode, LanguageReport, LanguageTier};
 
 /// Places the top-level entities of `model` into cells with `rules`, under
-/// `lens`. The result carries the rules' layer definitions, so [`matrix`]
+/// `lens`. Each entity is classified by the rules of its own language
+/// (`rules.for_language`): a language the rules say nothing about gets the
+/// generic ones, and is reported with the `generic` tier. The result carries
+/// the rules' layer definitions and the languages classified, so [`matrix`]
 /// needs nothing else.
 pub fn classify(
     model: &Model,
     rules: &RuleSet,
     lens: Lens,
 ) -> Result<Classification, StructureError> {
-    let graph = adapter::graph(model)?;
-    let sep = module_separator(graph.language);
-    let base = structure_classify::classify::classify(&graph, rules, sep);
-    let mut cls = lens.classification(&graph, &base, sep).unwrap_or(base);
-    cls.layers = rules.layers().defs().to_vec();
+    let parts = adapter::parts(model, &|_| None)?;
+    classify_parts(&parts, rules, lens)
+}
+
+/// [`classify`] on a graph already read from the model.
+fn classify_parts(
+    parts: &adapter::Parts,
+    rules: &RuleSet,
+    lens: Lens,
+) -> Result<Classification, StructureError> {
+    let graph = &parts.graph;
+    let sep = structure_lang::module_separator(&graph.language);
+    let mut reports = Vec::new();
+    let mut layers = vec![rules.layers()];
+    let mut per_language: Vec<(Language, Classification)> = Vec::new();
+    let generic = RuleSet::from_embedded(rules::GENERIC.0, rules::GENERIC.1)
+        .map_err(|e| StructureError::Rules(format!("{e:#}")))?;
+    for (i, part) in parts.languages.iter().enumerate() {
+        let id = part.language.id();
+        let mut eff = rules.for_language(id);
+        let fallback = eff.rules.is_empty();
+        if fallback {
+            eff = generic.clone().merge(eff);
+        }
+        let tier = if part.language.is_dedicated() && !fallback {
+            LanguageTier::Dedicated
+        } else {
+            LanguageTier::Generic
+        };
+        if fallback {
+            layers.push(eff.layers());
+        }
+        let sub;
+        let g = if parts.languages.len() == 1 {
+            graph
+        } else {
+            sub = subgraph(parts, i);
+            &sub
+        };
+        if !g.symbols.is_empty() {
+            let c = structure_classify::classify::classify(
+                g,
+                &eff,
+                structure_lang::module_separator(&part.language),
+            );
+            per_language.push((part.language.clone(), c));
+        }
+        reports.push(LanguageReport {
+            language: part.language.clone(),
+            tier,
+            skipped: part.skipped,
+        });
+    }
+    let base = merge_languages(per_language);
+    let mut cls = lens.classification(graph, &base, sep).unwrap_or(base);
+    cls.layers = merge_layers(layers.iter()).defs().to_vec();
+    cls.languages = reports;
     Ok(cls)
 }
 
-fn module_separator(language: structure_ir::ir::Language) -> char {
-    use structure_ir::ir::Language::*;
-    match language {
-        Java | Pharo => '.',
-        TypeScript => '/',
+/// The symbols of language `i` and the edges between them (plus their
+/// `ext:` uses): what the language's rules classify.
+fn subgraph(parts: &adapter::Parts, i: usize) -> Graph {
+    let symbols: Vec<Symbol> = parts
+        .graph
+        .symbols
+        .iter()
+        .zip(&parts.symbol_language)
+        .filter(|(_, l)| **l == i)
+        .map(|(s, _)| s.clone())
+        .collect();
+    let ids: std::collections::HashSet<&str> = symbols.iter().map(|s| s.id.as_str()).collect();
+    let edges = parts
+        .graph
+        .edges
+        .iter()
+        .filter(|e| {
+            ids.contains(e.from.as_str())
+                && (e.to.starts_with("ext:") || ids.contains(e.to.as_str()))
+        })
+        .cloned()
+        .collect();
+    Graph {
+        root: String::new(),
+        language: parts.languages[i].language.clone(),
+        symbols,
+        edges,
     }
+}
+
+/// One classification from the per-language ones: placements are disjoint
+/// (an entity has one language); with several languages the domain tree has
+/// one node per language.
+fn merge_languages(mut parts: Vec<(Language, Classification)>) -> Classification {
+    if parts.len() == 1 {
+        return parts.remove(0).1;
+    }
+    let mut out = Classification::default();
+    let mut any_tree = false;
+    let mut tree = Vec::new();
+    for (language, c) in parts {
+        let children = match c.domain_tree {
+            Some(t) => {
+                any_tree = true;
+                t
+            }
+            None => {
+                let mut sizes: BTreeMap<&str, usize> = BTreeMap::new();
+                for p in c.placements.values() {
+                    *sizes.entry(p.domain.as_str()).or_default() += 1;
+                }
+                sizes
+                    .into_iter()
+                    .map(|(d, size)| DomainNode {
+                        label: d.to_string(),
+                        domain: Some(d.to_string()),
+                        size,
+                        children: vec![],
+                    })
+                    .collect()
+            }
+        };
+        tree.push(DomainNode {
+            label: language.id().to_string(),
+            domain: None,
+            size: children.iter().map(|n| n.size).sum(),
+            children,
+        });
+        out.placements.extend(c.placements);
+    }
+    out.domain_tree = any_tree.then_some(tree);
+    out
 }
 
 /// Symbol of a placed top-level key: the key itself. Members resolve to

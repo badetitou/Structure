@@ -30,7 +30,7 @@ use crate::ir::{Graph, Language};
 use crate::layers::Layers;
 use crate::matrix;
 use crate::metrics::Metrics;
-use crate::model::{Classification, Matrix, Progress};
+use crate::model::{Classification, LanguageReport, LanguageTier, Matrix, Progress};
 
 pub const DEFAULT_INDEXER_TIMEOUT_SECS: u64 = 600;
 
@@ -188,11 +188,11 @@ pub fn detect_languages(root: &Path) -> anyhow::Result<Vec<Language>> {
         [first, ..] => {
             let with_sources: Vec<Language> = found
                 .iter()
-                .copied()
-                .filter(|&l| crate::lang::has_sources(root, l))
+                .filter(|l| crate::lang::has_sources(root, l))
+                .cloned()
                 .collect();
             Ok(if with_sources.is_empty() {
-                vec![*first]
+                vec![first.clone()]
             } else {
                 with_sources
             })
@@ -270,7 +270,7 @@ pub(super) fn analyze_as(
 /// project: the checks an analysis would fail on before anything is indexed.
 pub fn check_rules(roots: &[PathBuf]) -> anyhow::Result<()> {
     for unit in multi::units(&multi::expand_roots(roots)?)? {
-        rules_for(&unit.root, unit.language)?;
+        rules_for(&unit.root, &unit.language)?;
     }
     Ok(())
 }
@@ -294,14 +294,14 @@ fn analyze_unit(
     if !root.is_dir() {
         bail!("not a directory: {}", root.display());
     }
-    let lang = unit.language;
+    let lang = unit.language.clone();
     let mut warnings: Vec<String> = Vec::new();
     let mut metrics = Metrics::default();
 
     step("building model", 5);
     let t = Instant::now();
     let reuse = !opts.reindex && !opts.exact && from_cache;
-    let built = model_build::build(root, lang, opts, reuse, progress)?;
+    let built = model_build::build(root, &lang, opts, reuse, progress)?;
     warnings.extend(built.warnings);
     let model = built.model;
     let mut graph = built.graph;
@@ -312,8 +312,8 @@ fn analyze_unit(
 
     step("classifying", 80);
     let t = Instant::now();
-    let rules = rules_for(root, lang)?;
-    let classification = classify(&graph, &rules, crate::lang::pure(lang).module_separator());
+    let rules = rules_for(root, &lang)?;
+    let classification = classify_unit(&graph, &rules, &lang);
     metrics.phase("classify", t, None);
 
     step("building matrix", 95);
@@ -346,13 +346,38 @@ fn analyze_unit(
 /// Path of a project's own rules, relative to its root.
 pub const PROJECT_RULES: &str = ".structure/rules.toml";
 
-/// The language's default rules, with the project's [`PROJECT_RULES`] merged
-/// on top when present ([`RuleSet::merge`]: its rules first, its layers
-/// replacing or added by id). An unreadable, unparsable or invalid project
-/// file is an error naming its path.
-fn rules_for(root: &Path, lang: Language) -> anyhow::Result<RuleSet> {
+/// Classification of one unit's graph with its language's rules (see
+/// [`rules_for`]), reporting the language and its tier.
+pub(super) fn classify_unit(graph: &Graph, rules: &RuleSet, lang: &Language) -> Classification {
+    let mut cls = classify(graph, rules, structure_lang::module_separator(lang));
+    cls.languages = vec![LanguageReport {
+        language: lang.clone(),
+        tier: tier_of(lang),
+        skipped: 0,
+    }];
+    cls
+}
+
+/// Dedicated when the language has a registry entry with its own rules.
+fn tier_of(lang: &Language) -> LanguageTier {
+    match crate::lang::pure(lang) {
+        Some(f) => f.tier(),
+        None => LanguageTier::Generic,
+    }
+}
+
+/// The language's default rules (the generic ones when the registry has no
+/// entry), with the project's [`PROJECT_RULES`] merged on top when present
+/// ([`RuleSet::merge`]: its rules first, its layers replacing or added by
+/// id), then restricted to `lang` (rules naming other languages are
+/// dropped). An unreadable, unparsable or invalid project file is an error
+/// naming its path.
+fn rules_for(root: &Path, lang: &Language) -> anyhow::Result<RuleSet> {
     let rules = {
-        let (toml, name) = crate::lang::pure(lang).default_rules();
+        let (toml, name) = match crate::lang::pure(lang) {
+            Some(f) => f.default_rules(),
+            None => structure_lang::generic_rules(),
+        };
         RuleSet::from_embedded(toml, name)?
     };
     let custom = root.join(PROJECT_RULES);
@@ -366,7 +391,7 @@ fn rules_for(root: &Path, lang: Language) -> anyhow::Result<RuleSet> {
     rules
         .validate()
         .with_context(|| format!("invalid {}", custom.display()))?;
-    Ok(rules)
+    Ok(rules.for_language(lang.id()))
 }
 
 #[cfg(test)]

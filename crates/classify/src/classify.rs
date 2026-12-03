@@ -43,6 +43,10 @@ pub struct Rule {
     pub uses: Vec<String>,
     #[serde(default)]
     pub kind: Vec<SymbolKind>,
+    /// Language ids (`rust`, `typescript`, `python`...) the rule applies to;
+    /// empty (the default) = every language.
+    #[serde(default)]
+    pub languages: Vec<String>,
     /// Overrides the rule set's default domain spec.
     #[serde(default)]
     pub domain: Option<DomainSpec>,
@@ -65,6 +69,10 @@ pub enum Strategy {
     PackageSegment,
     /// First directory segment after `after`, skipping `skip_segments`.
     PathSegment,
+    /// The module path of the symbol (Rust: crate then modules; generic tier:
+    /// the Model's namespaces), named by its shortest unique suffix; the
+    /// domain tree nests the modules. Always on, unlike `auto`.
+    Module,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -124,6 +132,15 @@ pub struct LayerDecl {
     pub order: u32,
 }
 
+/// Settings of one language (`[language.<id>]`), overriding the rule set's.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LanguageRules {
+    /// Default domain spec of this language (replaces the file-wide `[domain]`).
+    #[serde(default)]
+    pub domain: Option<DomainSpec>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleSet {
@@ -134,6 +151,9 @@ pub struct RuleSet {
     pub rules: Vec<Rule>,
     #[serde(default)]
     pub domain: Option<DomainSpec>,
+    /// Per-language settings, by language id (`[language.rust.domain]`).
+    #[serde(default)]
+    pub language: BTreeMap<String, LanguageRules>,
 }
 
 /// Layer of a rule-less DTO-like class (structural fallback); must be declared.
@@ -227,11 +247,65 @@ impl RuleSet {
         }
         let mut rules = other.rules;
         rules.append(&mut self.rules);
+        // A file-wide `[domain]` of `other` wins over our per-language ones.
+        let mut language = if other.domain.is_some() {
+            BTreeMap::new()
+        } else {
+            self.language
+        };
+        language.extend(other.language);
         RuleSet {
             layers: self.layers,
             rules,
             domain: other.domain.or(self.domain),
+            language,
         }
+    }
+
+    /// This set restricted to language `id`: unscoped rules and rules naming
+    /// `id`, with the language's own `[language.<id>.domain]` over the
+    /// file-wide one. Declared layers are kept whole.
+    pub fn for_language(&self, id: &str) -> RuleSet {
+        RuleSet {
+            layers: self.layers.clone(),
+            rules: self
+                .rules
+                .iter()
+                .filter(|r| r.languages.is_empty() || r.languages.iter().any(|l| l == id))
+                .cloned()
+                .collect(),
+            domain: self
+                .language
+                .get(id)
+                .and_then(|l| l.domain.clone())
+                .or_else(|| self.domain.clone()),
+            language: BTreeMap::new(),
+        }
+    }
+
+    /// This set tied to language `id`: its unscoped rules apply to `id`
+    /// only, and its file-wide `[domain]` becomes `id`'s own. Used to combine
+    /// the default rules of several languages in one set.
+    pub fn scoped(mut self, id: &str) -> RuleSet {
+        for r in &mut self.rules {
+            if r.languages.is_empty() {
+                r.languages = vec![id.to_string()];
+            }
+        }
+        if let Some(domain) = self.domain.take() {
+            self.language.entry(id.to_string()).or_default().domain = Some(domain);
+        }
+        self
+    }
+
+    /// Whether any rule or domain setting targets language `id` (an unscoped
+    /// rule counts): false means this set says nothing about `id`.
+    pub fn covers(&self, id: &str) -> bool {
+        self.language.get(id).is_some_and(|l| l.domain.is_some())
+            || self
+                .rules
+                .iter()
+                .any(|r| r.languages.is_empty() || r.languages.iter().any(|l| l == id))
     }
 }
 
@@ -370,7 +444,7 @@ fn domain_of(spec: &DomainSpec, s: &Symbol) -> String {
     };
     let after = spec.after.as_deref();
     let raw = match spec.strategy {
-        Strategy::NameRoot => Some(name_root()),
+        Strategy::NameRoot | Strategy::Module => Some(name_root()),
         Strategy::Auto if after.is_none() => Some(name_root()),
         Strategy::PackageSegment => s
             .package
@@ -482,7 +556,8 @@ pub fn classify(graph: &Graph, rules: &RuleSet, module_separator: char) -> Class
         })
         .collect();
     let mut domain_tree = None;
-    if default_spec.strategy == Strategy::Auto {
+    let module_mode = default_spec.strategy == Strategy::Module;
+    if default_spec.strategy == Strategy::Auto || module_mode {
         let auto_ids: Vec<&str> = hits
             .iter()
             .zip(&fact_ids)
@@ -506,9 +581,13 @@ pub fn classify(graph: &Graph, rules: &RuleSet, module_separator: char) -> Class
             })
             .collect();
         let name_root = |id: &str| placements.get(id).map(|p| p.domain.clone());
-        let features = feature_modules(&members, &name_root);
+        let features = if module_mode {
+            None
+        } else {
+            feature_modules(&members, &name_root)
+        };
         let fragmented = !auto_ids.is_empty() && alone * 4 >= auto_ids.len() * 3;
-        if features.is_some() || fragmented {
+        if features.is_some() || fragmented || module_mode {
             let members = features.unwrap_or(members);
             let (domains, tree) = module_domains(&members, sep, &default_spec.fallback);
             for (id, d) in domains {
@@ -521,6 +600,7 @@ pub fn classify(graph: &Graph, rules: &RuleSet, module_separator: char) -> Class
     }
     Classification {
         placements,
+        languages: vec![],
         layers: vec![],
         domain_tree,
     }
@@ -590,6 +670,7 @@ pub fn path_classification<'a>(
     }
     Classification {
         placements,
+        languages: vec![],
         layers: vec![],
         domain_tree: Some(tree),
     }
@@ -819,7 +900,7 @@ mod tests {
 
     /// Default rules of `lang`, from the language registry.
     fn builtin(lang: Language) -> anyhow::Result<RuleSet> {
-        let (toml, name) = structure_lang::frontend(lang).default_rules();
+        let (toml, name) = structure_lang::frontend(&lang).unwrap().default_rules();
         RuleSet::from_embedded(toml, name)
     }
 
@@ -835,7 +916,7 @@ mod tests {
     }
 
     fn classify(graph: &Graph, rules: &RuleSet) -> Classification {
-        let sep = structure_lang::frontend(graph.language).module_separator();
+        let sep = structure_lang::module_separator(&graph.language);
         super::classify(graph, rules, sep)
     }
     use structure_ir::ir::{Edge, Language, Range};
@@ -1266,7 +1347,7 @@ aliases = { order = ["LineItem"] }
             "unknown",
         ];
         for lang in [Language::Java, Language::TypeScript, Language::Pharo] {
-            let layers = builtin(lang).unwrap().layers();
+            let layers = builtin(lang.clone()).unwrap().layers();
             let ids: Vec<&str> = layers.defs().iter().map(|d| d.id.as_str()).collect();
             assert_eq!(ids, expected, "{lang:?}");
             assert!(layers.defs().iter().zip(0..).all(|(d, i)| d.order == i));
@@ -2095,5 +2176,92 @@ aliases = { billing = ["invoices"] }
             loose_key("OrganismeRegroupement")
         );
         assert_ne!(loose_key("orders"), loose_key("users"));
+    }
+
+    // --- language-scoped rules, module domains ---
+
+    fn scoped_rules() -> RuleSet {
+        RuleSet::parse(
+            r#"
+[[layer]]
+id = "web"
+label = "web"
+order = 0
+[[layer]]
+id = "model"
+label = "model"
+order = 1
+
+[[rule]]
+layer = "web"
+languages = ["rust"]
+name_suffix = ["Handler"]
+
+[[rule]]
+layer = "model"
+name_suffix = ["Dto"]
+
+[language.rust.domain]
+strategy = "module"
+"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn rules_apply_to_all_languages_unless_scoped() {
+        let rs = scoped_rules();
+        let rust = rs.for_language("rust");
+        assert_eq!(rust.rules.len(), 2);
+        let ts = rs.for_language("typescript");
+        assert_eq!(ts.rules.len(), 1, "the rust-only rule is dropped");
+        assert_eq!(ts.rules[0].layer.as_str(), "model");
+        assert!(rust.domain.is_some_and(|d| d.strategy == Strategy::Module));
+        assert!(ts.domain.is_none());
+        assert!(rs.covers("rust") && rs.covers("python"));
+    }
+
+    #[test]
+    fn scoped_ties_unscoped_rules_and_domain_to_one_language() {
+        let base = RuleSet::parse(
+            "[[layer]]\nid = \"model\"\nlabel = \"m\"\norder = 0\n[domain]\nstrategy = \"module\"\n[[rule]]\nlayer = \"model\"\nname_suffix = [\"X\"]\n",
+        )
+        .unwrap()
+        .scoped("rust");
+        assert!(base.domain.is_none());
+        assert_eq!(base.rules[0].languages, ["rust"]);
+        assert!(base.for_language("java").rules.is_empty());
+        assert!(!base.covers("java"));
+        assert!(base.covers("rust"));
+        // A file-wide `[domain]` of the overlay beats a language's own.
+        let user = RuleSet::parse("[domain]\nstrategy = \"name_root\"").unwrap();
+        let merged = base.merge(user);
+        assert!(merged.language.is_empty());
+        assert_eq!(
+            merged.for_language("rust").domain.unwrap().strategy,
+            Strategy::NameRoot
+        );
+    }
+
+    #[test]
+    fn module_strategy_names_domains_after_modules() {
+        let mk = |name: &str, pkg: &str| {
+            let mut s = java(name, SymbolKind::Class, pkg);
+            s.file = format!("{}.rs", pkg.replace('.', "/"));
+            s
+        };
+        let syms = vec![
+            mk("Order", "core.domain"),
+            mk("Store", "core.store"),
+            mk("Router", "app.handlers"),
+            mk("Main", "app"),
+        ];
+        let rules = RuleSet::parse("[domain]\nstrategy = \"module\"").unwrap();
+        let c = classify(&graph(Language::Rust, syms, vec![]), &rules);
+        let domains: Vec<&str> = c.placements.values().map(|p| p.domain.as_str()).collect();
+        assert_eq!(domains, ["app", "handlers", "domain", "store"]);
+        let tree = c.domain_tree.expect("module domains give a tree");
+        let top: Vec<&str> = tree.iter().map(|n| n.label.as_str()).collect();
+        assert_eq!(top, ["app", "core"]);
     }
 }

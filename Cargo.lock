@@ -976,6 +976,7 @@ dependencies = [
  "serde",
  "structure-classify",
  "structure-ir",
+ "structure-lang",
  "thiserror 2.0.21",
  "toml",
 ]

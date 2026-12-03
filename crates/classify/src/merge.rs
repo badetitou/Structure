@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::layers::Layers;
 use structure_ir::ir::Graph;
-use structure_ir::model::{Classification, DomainNode, LayerDef, Placement};
+use structure_ir::model::{Classification, DomainNode, LanguageReport, LayerDef, Placement};
 
 /// `<project>::<id>`; external types (`ext:`) are shared, never prefixed.
 pub fn prefix_id(project: &str, id: &str) -> String {
@@ -60,6 +60,7 @@ pub fn merge_layers<'a>(per_root: impl IntoIterator<Item = &'a Layers>) -> Layer
 #[derive(Default)]
 pub struct MergedClassification {
     placements: BTreeMap<String, Placement>,
+    languages: Vec<LanguageReport>,
     tree: Vec<DomainNode>,
     any_tree: bool,
 }
@@ -68,6 +69,11 @@ impl MergedClassification {
     /// Adds the classification of project `name`; `sizes` (top-level symbols
     /// placed per domain) make its tree leaves when it has no domain tree.
     pub fn add(&mut self, name: &str, cls: Classification, sizes: BTreeMap<String, usize>) {
+        for report in cls.languages {
+            if !self.languages.iter().any(|r| r.language == report.language) {
+                self.languages.push(report);
+            }
+        }
         for (id, p) in cls.placements {
             self.placements.insert(
                 prefix_id(name, &id),
@@ -104,6 +110,7 @@ impl MergedClassification {
     pub fn finish(self) -> Classification {
         Classification {
             placements: self.placements,
+            languages: self.languages,
             layers: vec![],
             domain_tree: self.any_tree.then_some(self.tree),
         }

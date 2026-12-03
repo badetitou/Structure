@@ -1,0 +1,101 @@
+# Rust classification rules (Cargo workspaces). First match wins.
+# `path_contains` is matched against `/<file>`, so `/store.rs` and `/store/`
+# both match a `store` module.
+
+# --- Layers (matrix rows, top to bottom by `order`; `unknown` is implicit, last) ---
+[[layer]]
+id = "entry"
+label = "entry"
+order = 0
+
+[[layer]]
+id = "web"
+label = "web"
+order = 1
+
+[[layer]]
+id = "domain"
+label = "domain"
+order = 2
+
+[[layer]]
+id = "model"
+label = "model"
+order = 3
+
+[[layer]]
+id = "infrastructure"
+label = "infrastructure"
+order = 4
+
+[[layer]]
+id = "util"
+label = "util"
+order = 5
+
+[[layer]]
+id = "test"
+label = "test"
+order = 6
+
+# Domains are modules: the crate, then the module path (`shop-core.domain`).
+[domain]
+strategy = "module"
+
+# --- Tests, benches, examples ---
+[[rule]]
+layer = "test"
+path_contains = ["/tests/", "/test/", "/benches/", "/examples/", "/tests.rs", "/test.rs", "_tests.rs", "_test.rs", "/test_"]
+
+# --- Entry points ---
+[[rule]]
+layer = "entry"
+path_contains = ["/src/bin/", "/main.rs", "-cli/", "/cli/", "/cli.rs"]
+
+# --- Web ---
+[[rule]]
+layer = "web"
+path_contains = [
+  "/routes/", "/routes.rs", "/route.rs", "/handlers/", "/handlers.rs", "/handler.rs",
+  "/api/", "/api.rs", "/web/", "/http/", "/controllers/", "/rpc/",
+]
+
+[[rule]]
+layer = "web"
+name_suffix = ["Handler", "Router", "Routes", "Controller"]
+
+# --- Infrastructure (before domain: `core/src/store.rs` is a store) ---
+[[rule]]
+layer = "infrastructure"
+path_contains = [
+  "/store/", "/store.rs", "/stores/", "/db/", "/db.rs", "/repo/", "/repo.rs",
+  "/repos/", "/repository/", "/repositories/", "/io/", "/io.rs", "/index/",
+  "/index.rs", "/storage/", "/storage.rs", "/fs/", "/fs.rs", "/cache/", "/cache.rs",
+]
+
+[[rule]]
+layer = "infrastructure"
+name_suffix = ["Store", "Repository", "Repo", "Storage", "Client"]
+
+# --- Domain ---
+[[rule]]
+layer = "domain"
+path_contains = ["/domain/", "/domain.rs", "/core/", "/model/", "/models/", "/entities/"]
+
+# --- Util ---
+[[rule]]
+layer = "util"
+path_contains = ["/util/", "/utils/", "/util.rs", "/utils.rs", "/helpers/", "/common/"]
+
+# --- By crate name, for what no module name says (`app-core`, `app-server`) ---
+[[rule]]
+layer = "infrastructure"
+path_contains = ["-index/", "-store/", "-db/", "-storage/", "-io/"]
+
+[[rule]]
+layer = "web"
+path_contains = ["-server/", "-api/", "-web/", "-http/"]
+
+[[rule]]
+layer = "domain"
+path_contains = ["-core/", "-domain/", "-model/", "-models/"]

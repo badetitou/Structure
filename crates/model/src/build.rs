@@ -20,10 +20,12 @@ pub fn model_from_sources(
 ) -> Result<Model, StructureError> {
     let mut b = ModelBuilder::new();
     let mut warnings = Vec::new();
-    let keep = |p: &str| match language {
+    let keep = |p: &str| match &language {
         Language::Java => p.ends_with(".java"),
         Language::TypeScript => p.ends_with(".ts") || p.ends_with(".tsx"),
         Language::Pharo => model_lang_pharo::is_tonel_source(p),
+        Language::Rust => p.ends_with(".rs"),
+        Language::Other(id) => *id == "python" && p.ends_with(".py"),
     };
     let files: Vec<(&str, &str)> = files
         .iter()
@@ -57,6 +59,11 @@ pub fn model_from_sources(
                 .map(|(p, s)| (p.to_string(), s.to_string()))
                 .collect();
             model_lang_pharo::extract_sources(&mut b, &owned, &mut warnings);
+        }
+        // Tree-sitter extraction alone: no enricher for these languages.
+        Language::Rust | Language::Other(_) => {
+            model_treesitter::extract_sources(&mut b, &files, &ExtractOptions::default())
+                .map_err(failed)?;
         }
     }
     Ok(b.build())
