@@ -116,7 +116,7 @@ and `http.verb`/`http.path`, and GWT RPC as `rpc.service`/`rpc.calls`, and
 `model-factory` runs the enrichers. M1 and M2 are therefore smaller than first
 written: check the remaining gaps before filing.
 
-Full texts are in the report that accompanies this note. Summary:
+Summary:
 
 - **M1** — Document and expose a way for a plugin to add entity kinds (e.g.
   `http-endpoint`) and external-type entities, with serde support. Needed by the
@@ -151,11 +151,13 @@ new path only), #125 part (`analyze --members`; wasm not moved). Not done:
 HTTP/RPC linkers still have to move to it), the wasm part of #125, #126 (no
 tag). `crates/highlight` still serves the app's impact path.
 
-Parity, measured: a Model from `model-factory` (tree-sitter only) classified
-with the Java rules matches the jpetstore oracle on every class it can name
-(25/25; one nested class is named differently). On the Spring realworld
-oracle, 19 of 21 match; `Article` and `User` differ (DTO fallback: the
-Model's `update`/`toSlug` methods keep the fallback from applying).
+Parity, measured on model 0.11.0: a Model from `model-factory` (tree-sitter
+only) classified with the Java rules matches both golden oracles on every
+class it names: jpetstore 25/25 (one nested class is named differently),
+Spring realworld 21/21. The Spring gap was a Structure bug, not a Model one:
+Model keeps one namespace per directory, so the adapter now builds the full
+dotted Java package from the namespace chain (`io.spring.core.article`) for
+the `.core.` and `.domain.` package rules. Pinned by `crates/model/tests/parity.rs`.
 
 One issue = one PR, in this order (dependencies in brackets). Issues:
 #114 (this note), #115 (step 2), #116 (3), #117 (4), #118 (5), #119 (6),

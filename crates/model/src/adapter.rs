@@ -59,6 +59,21 @@ pub(crate) fn owner_type<'m>(e: EntityRef<'m>) -> Option<EntityRef<'m>> {
     e.ancestors().find(|a| type_kind(a.kind()).is_some())
 }
 
+/// Dotted Java package of a type: the chain of its `Namespace` ancestors.
+/// Model keeps one namespace per directory (`io`, `spring`, `core`,
+/// `article`), so the package is the whole chain, not the nearest one.
+fn java_package(e: EntityRef<'_>) -> Option<String> {
+    let segments: Vec<&str> = e
+        .ancestors()
+        .filter(|a| a.kind() == EntityKind::Namespace)
+        .map(|a| a.name())
+        .collect();
+    if segments.is_empty() {
+        return None;
+    }
+    Some(segments.into_iter().rev().collect::<Vec<_>>().join("."))
+}
+
 fn to_range(r: Option<model_core::Range>) -> Range {
     r.map(|r| Range {
         start_line: r.start_line,
@@ -124,10 +139,9 @@ pub(crate) fn graph(model: &Model) -> Result<Graph, StructureError> {
                     .map(str::to_string)
             };
             let range = to_range(e.range());
-            let package = e
-                .ancestors()
-                .find(|a| a.kind() == EntityKind::Namespace)
-                .map(|a| a.name().to_string());
+            let package = (language == Language::Java)
+                .then(|| java_package(*e))
+                .flatten();
             let supertypes = e
                 .outgoing()
                 .filter(|r| matches!(r.kind(), RelationKind::Inherits | RelationKind::Implements))

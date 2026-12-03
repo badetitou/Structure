@@ -15,7 +15,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
-model-factory = "0.10.1"
+model-factory = "0.11.0"
 toml.workspace = true
 
 [[bench]]

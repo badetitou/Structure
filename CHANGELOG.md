@@ -23,6 +23,7 @@ browser extension and attaches it to the GitHub release.
 ### Changed
 
 - `LayerId` is ordered (`Ord`), so it can key maps.
+- `model-*` dependencies pinned to 0.11.0.
 
 ## [0.3.5] - 2026-12-04
 

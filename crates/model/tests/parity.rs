@@ -46,6 +46,7 @@ fn agreement(fixture: &str, golden: &str) -> Option<(usize, usize)> {
             ok += 1;
         }
     }
+    eprintln!("{fixture}: {ok}/{total} layers match the oracle");
     Some((ok, total))
 }
 
@@ -59,17 +60,12 @@ fn jpetstore_layers_match_the_oracle() {
 }
 
 #[test]
-fn spring_realworld_layers_match_the_oracle_but_dto_fallback() {
-    // Known gap: `Article` and `User` are DTO-like in the oracle (fallback
-    // layer `model`); the Model's methods (`update`, `toSlug`) keep the
-    // fallback from applying. Tracked in docs/model-substrate.md.
+fn spring_realworld_layers_match_the_oracle() {
+    // DTO-like classes (fallback layer `model`) need the full package: the
+    // Model keeps one namespace per directory.
     if let Some((ok, total)) = agreement("spring-boot-realworld-example-app", "realworld-java.toml")
     {
         assert!(total >= 20, "matched {total} classes");
-        assert!(
-            total - ok <= 2,
-            "{} layer(s) differ from the oracle",
-            total - ok
-        );
+        assert_eq!(ok, total, "{} layer(s) differ from the oracle", total - ok);
     }
 }

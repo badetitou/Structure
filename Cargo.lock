@@ -427,9 +427,9 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "model-analysis"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c1ac5b6b5e49361e636ea0c0006f1c2905f4a3f547f51da6c855cb000a6520e"
+checksum = "273746c045c932091723daf854274c9d72369cd45cadf0df1a1a2c59453e9531"
 dependencies = [
  "anyhow",
  "model-core",
@@ -438,18 +438,18 @@ dependencies = [
 
 [[package]]
 name = "model-core"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7cf500cf8645ccb265ae3279f0e26d564a93aeac80193d4e6b5023ed4bbfb58"
+checksum = "e8edc0c5f30d73e7eff2c8a15a9b91643799b5e3e954d5db992f8f77f35a6da6"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "model-detect"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5883a6e94df79bad217f68c579340c413551bcc79c478b774d3eb990418b434"
+checksum = "1d3558964fab62c716e388e6550005bb5fefa6742b4c2bc5c4b8129392c98a4a"
 dependencies = [
  "anyhow",
  "ignore",
@@ -458,9 +458,9 @@ dependencies = [
 
 [[package]]
 name = "model-factory"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ad6360662542b9a6f3faaf510e32646249983ac091b33ad49d6a1882519d499"
+checksum = "e76f072c3b9c73e8720af00646e8835c3a8b7827a44e3aaec180fda2b9a488c2"
 dependencies = [
  "anyhow",
  "ignore",
@@ -477,25 +477,27 @@ dependencies = [
  "model-scip",
  "model-treesitter",
  "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "model-index"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ad0224dd3b1ce091a22def5161f6398c3959c3a84dcd27f028deca3dfb600c7"
+checksum = "c676daa53535a1b5ca0b889d8c8232cfbc14457a2a65dfa58bdb4b300b3f9b8a"
 dependencies = [
  "anyhow",
  "ignore",
  "model-detect",
  "model-scip",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "model-lang-java"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "392861d17d8284895a8c8f1174cf1030bf20a04f77bab3ce45994b60eb9b6778"
+checksum = "6d114988c054812409df163dd2e061ae34e7069aa80a441d86119de07a625b9b"
 dependencies = [
  "anyhow",
  "ignore",
@@ -510,9 +512,9 @@ dependencies = [
 
 [[package]]
 name = "model-lang-pharo"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12977b4e6332ca91678a67b5886193a2d570d3aca01ab0a6a4e4dc932f9c426c"
+checksum = "80a9f64fa98a879eeb8757f948c0192238f83a644fca7a71aca5fde512740131"
 dependencies = [
  "anyhow",
  "ignore",
@@ -522,9 +524,9 @@ dependencies = [
 
 [[package]]
 name = "model-lang-python"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b1163c14a7fca95504bf2d374598ecd6aad9f2aa08e14e8cd020186ffb95ae3"
+checksum = "f655112c12729a3b7f0321653a5fe863e2e7a5c3fcaddceb4040c002bc570e28"
 dependencies = [
  "anyhow",
  "ignore",
@@ -537,9 +539,9 @@ dependencies = [
 
 [[package]]
 name = "model-lang-rust"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7653f280806e20c61d23cd99fca8cd5eb2bdc10c736d34d1472b723b41962f84"
+checksum = "403a96a5dfac5421ebe169fddd598515fcbe78e4c13f283dcf6166ab743d03f5"
 dependencies = [
  "model-core",
  "model-link",
@@ -551,9 +553,9 @@ dependencies = [
 
 [[package]]
 name = "model-lang-typescript"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb1fe3e11508303f3e3f0dfca99b5fcd94823e3c6127ca9066c4a986ee447be3"
+checksum = "e0eb81f16340afcecd6ca656b1c7a957030ee92206f4f612abe6c7e034baf537"
 dependencies = [
  "model-core",
  "model-traits",
@@ -565,9 +567,9 @@ dependencies = [
 
 [[package]]
 name = "model-link"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50c01c3b3c8a45c88d7253ca8ad28ea14d80ebabda5a71657e17f11bfbcbf9df"
+checksum = "5d47bec0ef067e8dbf0cdc50eac9444460acc6efef8f00228e6722817acc71df"
 dependencies = [
  "model-core",
  "model-detect",
@@ -577,31 +579,32 @@ dependencies = [
 
 [[package]]
 name = "model-scip"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26295b061e21e6b9cea23ca8607af2c86170565ea936a3cc9bcb29186ba5b1d9"
+checksum = "460a84f96e5fde3c4817964183b92faeee66f26ee7b2443ed23e26d4b822e315"
 dependencies = [
  "anyhow",
  "model-core",
  "protobuf",
  "rayon",
  "scip",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "model-traits"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "484b3128cbfa0fa10d7b6ac799fa6e66abee629067b4780ff0475fb1c5c36716"
+checksum = "f16be5d7971d0b913bc26f84476b1e0d73ca1af4e099f1abb626cddc73ea0939"
 dependencies = [
  "model-core",
 ]
 
 [[package]]
 name = "model-treesitter"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f008c58131402210af5aabaa27114a7bf9118cb067b6a916f1e8d2a6ea16f0e9"
+checksum = "d6d96c7dbad7faa1bc0e2931d1411dc7580e12ca1abc9bcc11245a9625aec1f4"
 dependencies = [
  "anyhow",
  "ignore",
@@ -614,6 +617,7 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-java",
  "tree-sitter-python",
+ "tree-sitter-rust",
  "tree-sitter-typescript",
 ]
 
@@ -1191,6 +1195,16 @@ name = "tree-sitter-python"
 version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6bf85fd39652e740bf60f46f4cda9492c3a9ad75880575bf14960f775cb74a1c"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-rust"
+version = "0.24.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "439e577dbe07423ec2582ac62c7531120dbfccfa6e5f92406f93dd271a120e45"
 dependencies = [
  "cc",
  "tree-sitter-language",
