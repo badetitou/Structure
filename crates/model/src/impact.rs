@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use model_analysis::{Direction, PropagateOptions, Propagation as ModelPropagation};
 use model_core::{EntityId, EntityKind, EntityRef, Model, RelationKind};
 use structure_ir::highlight::{Direction as ImpactDirection, Propagation};
-use structure_ir::model::Classification;
+use structure_ir::model::{Cell, Classification, ImpactedCell};
 
 use crate::error::StructureError;
 
@@ -220,4 +220,108 @@ pub fn reach(
             .or_insert(d);
     }
     Ok(best)
+}
+
+/// A top-level entity reached by an impact, with its cell and distance.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ReachedEntity {
+    /// Model entity key.
+    pub key: String,
+    /// `layer:domain` of its placement.
+    pub cell: String,
+    /// Hops from the nearest changed entity (>= 1).
+    pub distance: u32,
+}
+
+/// Result of [`impact`]. Every list is sorted: cells and entities by
+/// distance, then id.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ImpactResult {
+    /// Placed top-level entities the changed keys stand for (a changed method
+    /// counts for its owner type), sorted.
+    pub changed_entities: Vec<String>,
+    /// Cells of the changed entities, sorted.
+    pub changed_cells: Vec<String>,
+    /// Cells holding reached entities and not changed themselves, with the
+    /// smallest distance of their entities.
+    pub impacted_cells: Vec<ImpactedCell>,
+    /// Entities reached (changed ones excluded).
+    pub reached: Vec<ReachedEntity>,
+    /// Changed keys that name no placed entity of the Model, sorted. Data,
+    /// not an error: a diff routinely touches files the Model does not know.
+    pub unplaced_keys: Vec<String>,
+}
+
+/// Impact of changing `changed_keys` (Model entity keys, any entity: a method
+/// counts for its placed owner): which cells change, which are impacted and
+/// how far, and which entities are reached. `propagation` gives the direction
+/// (`Callers` = who depends on the change) and the depth limit.
+pub fn impact(
+    model: &Model,
+    cls: &Classification,
+    changed_keys: &[String],
+    propagation: &Propagation,
+) -> Result<ImpactResult, StructureError> {
+    let mut seeds: BTreeMap<String, ()> = BTreeMap::new();
+    let mut unplaced: BTreeMap<String, ()> = BTreeMap::new();
+    for key in changed_keys {
+        let top = model.by_key(key).and_then(|e| {
+            std::iter::once(e)
+                .chain(e.ancestors())
+                .map(|x| x.key().to_string())
+                .find(|k| cls.placements.contains_key(k))
+        });
+        match top {
+            Some(t) => seeds.insert(t, ()),
+            None => unplaced.insert(key.clone(), ()),
+        };
+    }
+    let seeds: Vec<String> = seeds.into_keys().collect();
+    let cell_of = |key: &str| {
+        cls.placements
+            .get(key)
+            .map(|p| Cell::id_for(&p.layer, &p.domain))
+            .unwrap_or_default()
+    };
+    let projects = [Project { prefix: "", model }];
+    let reached = reach(&projects, &[], cls, &seeds, propagation)?;
+
+    let changed_cells: Vec<String> = seeds
+        .iter()
+        .map(|k| cell_of(k))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut reached: Vec<ReachedEntity> = reached
+        .into_iter()
+        .map(|(key, distance)| ReachedEntity {
+            cell: cell_of(&key),
+            key,
+            distance,
+        })
+        .collect();
+    reached.sort_by(|a, b| (a.distance, &a.key).cmp(&(b.distance, &b.key)));
+    let mut cells: BTreeMap<&str, u32> = BTreeMap::new();
+    for r in &reached {
+        if !changed_cells.contains(&r.cell) {
+            cells.entry(&r.cell).or_insert(r.distance);
+        }
+    }
+    let mut impacted_cells: Vec<ImpactedCell> = cells
+        .into_iter()
+        .map(|(id, distance)| ImpactedCell {
+            id: id.to_string(),
+            distance,
+        })
+        .collect();
+    impacted_cells.sort_by(|a, b| (a.distance, &a.id).cmp(&(b.distance, &b.id)));
+    Ok(ImpactResult {
+        changed_entities: seeds,
+        changed_cells,
+        impacted_cells,
+        reached,
+        unplaced_keys: unplaced.into_keys().collect(),
+    })
 }

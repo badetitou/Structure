@@ -101,12 +101,7 @@ fn analyze_language(
     let warnings = Vec::new();
     let model = structure_model::model_from_sources(lang.clone(), files)
         .with_context(|| format!("parsing {project}"))?;
-    let texts: std::collections::HashMap<&str, &str> = files
-        .iter()
-        .map(|(path, text)| (path.as_str(), text.as_str()))
-        .collect();
-    let graph =
-        structure_model::to_graph_with(&model, &|file| texts.get(file).map(|t| (*t).to_string()))?;
+    let graph = structure_model::to_graph(&model)?;
     let (toml, name) = match structure_lang::frontend(lang) {
         Some(f) => f.default_rules(),
         None => structure_lang::generic_rules(),

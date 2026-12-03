@@ -26,7 +26,7 @@ pub fn classify(
     rules: &RuleSet,
     lens: Lens,
 ) -> Result<Classification, StructureError> {
-    let parts = adapter::parts(model, &|_| None)?;
+    let parts = adapter::parts(model)?;
     classify_parts(&parts, rules, lens)
 }
 
@@ -252,13 +252,14 @@ pub struct GraphOptions {
 }
 
 /// A placed top-level type or callable.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ViewNode {
     /// Model entity key.
     pub id: String,
     pub name: String,
     /// `class`, `interface`, `enum`, `function`.
-    pub kind: &'static str,
+    pub kind: String,
     /// `layer:domain` of its placement.
     pub cell: String,
     pub file: String,
@@ -267,7 +268,8 @@ pub struct ViewNode {
 }
 
 /// A relation between two nodes, aggregated per kind.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ViewEdge {
     pub from: String,
     pub to: String,
@@ -276,7 +278,8 @@ pub struct ViewEdge {
 }
 
 /// Graph of the placed top-level entities with their relations.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ViewGraph {
     pub nodes: Vec<ViewNode>,
     pub edges: Vec<ViewEdge>,
@@ -325,7 +328,7 @@ pub fn graph(
             ViewNode {
                 id: s.id.clone(),
                 name: s.name.clone(),
-                kind: kind_label(s.kind),
+                kind: kind_label(s.kind).to_string(),
                 cell: Cell::id_for(&p.layer, &p.domain),
                 file: s.file.clone(),
                 line: s.range.start_line + 1,

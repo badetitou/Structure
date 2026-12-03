@@ -14,7 +14,7 @@ Sources ──► Graph ──► Lens (quotient) ──► Overlays (highlights
 ```
 
 Chaque flèche est un contrat. Le code **pur** (ir, langages, classify,
-highlight) compile en wasm ; le code **natif** (git, indexeurs SCIP, cache,
+highlight, `structure-model`) compile en wasm ; le code **natif** (git, `model-factory` et ses indexeurs SCIP, cache,
 système de fichiers) n'existe que dans l'engine natif. La crate `structure-git`
 compile aussi en wasm, qui n'en utilise que la lecture d'un diff
 (`changes_from_diff`) et l'impact sur un graphe en mémoire.
@@ -29,11 +29,12 @@ mêlait parsing pur et indexeur natif ; `Symbol` portait
 
 Cible — fait (#73) :
 - crate pur `structure-lang` : trait `Frontend { language, extensions,
-  is_source, parse_sources(files) -> ParseOutput, default_rules,
-  module_separator }` + registre, utilisé par `core` et `wasm` ;
-- trait natif `Indexer` dans `core`, optionnel par langage (détection,
-  commande, aide, tag de cache SCIP) — Pharo n'en a pas ;
-- `ParseOutput.stats` : métriques génériques (remplace `metrics.sends`) ;
+  is_source, default_rules, module_separator, tier }` + registre, utilisé par
+  `core` et `wasm`. Le parsing et l'indexation ne sont plus ici : ils sont dans
+  le Model (`model-lang-*`, `model-factory`, voir §6) ; `core::lang` ne garde
+  que la détection par marqueurs ;
+- niveau par langage : *dédié* (Java, TypeScript, Pharo, Rust : règles propres)
+  ou *générique* (tout autre langage du Model, ex. Python) ;
 - ports : `Port { protocol, role: Provides | Requires, key }` sur les symboles,
   trait `Linker` → arêtes `EdgeKind::Remote { protocol }` ; `http_link` et
   `rpc_link` deviennent deux linkers (registre `core::linker`, lancés par le
@@ -222,29 +223,27 @@ struct Highlight { source, symbols: [{id, role, distance}], cells: [{id, role, d
 
 ## 6. Modèle externe (Model)
 
-Structure est le premier client de
-[`model`](https://github.com/badetitou/Model) (`0.10.1`, depuis crates.io) : elle
-dépend directement de `model-core`, `model-scip` et `model-link`, sans passer
-par le crate façade `model`. Migration hybride : les frontends Structure
-restent la source des symboles (ids pointillés, annotations, supertypes, ports
-HTTP/GWT, Pharo), mais la lecture `index.scip` et le lien SCIP sont délégués à
-`model-scip` / `model-link`.
+Structure ne possède plus de modèle de code : le code est un
+[`model_core::Model`](https://github.com/badetitou/Model) (crates `model-*`
+**0.12**, depuis crates.io). `model-factory` construit le Model d'une unité
+`(racine, langage)` : détection, extraction tree-sitter (symboles, plages,
+annotations et décorateurs, supertypes, types déclarés), indexation SCIP et
+réutilisation de `index.scip`, enrichisseurs (endpoints HTTP, GWT RPC),
+cache de documents. Il n'y a plus de frontends de langage, de lecteur SCIP ni
+de pont dans ce dépôt (retirés par #124).
 
-`crates/core/src/bridge.rs` sème les symboles du `Graph` dans un
-`ModelBuilder` (fichier, portée, langue, parent), lance `model_link::link` en
-mode `Lift`, puis traduit les relations en `Edge` IR :
+La crate `structure-model` (voir [`structure-model.md`](structure-model.md))
+est la surface publique : elle lit le Model dans le `Graph` du classifieur
+(`adapter`, clés d'entité = ids de symboles ; propriétés `annotations` et
+`decorators` = annotations), classe chaque entité avec les règles de **son**
+langage (Java, TypeScript, Pharo, Rust : règles dédiées ; autre langage :
+niveau générique), construit la matrice, le graphe et l'impact (propagation par
+`model-analysis`, puis projection sur les cellules). `core`, la CLI, le wasm
+et l'app s'appuient dessus ; le wasm part de sources en mémoire
+(`model_from_sources`), sans indexeur.
 
-- `Calls` → `Call`, `References` → `Uses`, `Implements` → `Implements` ;
-- `Inherits`, `Imports` et les relations custom sont ignorés (les frontends
-  produisent déjà `Extends`/`Implements`) ;
-- les entités externes créées par Model reprennent le nommage `ext:<type>`
-  du linker historique ;
-- la propagation des appels d'interface vers les implémentations est
-  reproduite dans le pont (c'est une analyse dérivée côté Model).
-
-`scip_cache` décode et compose aussi des documents SCIP avec `model-scip`. Le
-vieux `structure-scip` reste pour les helpers de symboles, les tests du lecteur
-historique et l'API publique ; il n'est plus sur le chemin de `analyze_unit`.
+Restent dans Structure : les règles de classification, les lens, les ports et
+linkers HTTP/GWT (`core`), la projection sur les cellules, git.
 
 ## Feuille de route
 
@@ -259,10 +258,12 @@ Issue parente : #68 (une sous-issue par étape, une case = une PR).
    puis `Backend` à capacités — fait (Tauri seulement, voir les écarts).
 5. #72 Couches : `LayerId` (sans changement de comportement) ; `[[layer]]` ;
    fichier de projet ; `reclassify` — fait.
-6. #73 Langages : crate `structure-lang` pur (le wasm l'utilise) ; trait
-   `Indexer` ; ports et linkers ; dépôts multi-langages — fait.
+6. #73 Langages : crate `structure-lang` pur (le wasm l'utilise) ; ports et linkers ; dépôts multi-langages — fait.
 7. #74 Vues : `ViewContext` ; options par panneau ; lens configurables — fait.
-8. #75 Plus tard : source stack trace (coller), vue Trace ; MCP ensuite.
+8. #114 Structure comme bibliothèque sur le Model (`structure-model`, Model 0.12) :
+   classement par langage d'entité, Rust, niveau générique, impact, types de vue
+   sérialisables — fait.
+9. #75 Plus tard : source stack trace (coller), vue Trace ; MCP ensuite.
 
 Écarts restants par rapport à la cible :
 - `Session` n'a ni `open(paths)` (c'est `analyze`) ni `highlight(request)` ;

@@ -1,7 +1,8 @@
 //! Pure language registry: what differs per language and needs neither a
 //! process nor a filesystem: source recognition, embedded default rules and
 //! the module separator. Parsing is `model-lang-*` (through `structure-model`),
-//! so this crate has no parser of its own. Shared by `structure-core` (which
+//! so this crate has no parser of its own (it only asks `model-lang-pharo` which
+//! files are Tonel sources). Shared by `structure-core` (which
 //! adds the marker detection) and `structure-wasm`.
 //!
 //! A new language with dedicated rules needs a `Language` variant in

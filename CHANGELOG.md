@@ -7,6 +7,32 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- `structure_model::impact(&Model, &Classification, changed_keys, &Propagation)` returns an
+  `ImpactResult`: changed entities and cells, impacted cells and reached entities with their
+  distance, and the changed keys that name no placed entity. Sorted, deterministic.
+  `Propagation`, `Direction` and `PropagateOptions` are re-exported.
+- `ViewGraph`, `ViewNode`, `ViewEdge` and `ImpactResult` are serde types. Feature `ts` of
+  `structure-model` (and of `structure-classify`) derives TypeScript for them and for
+  `RuleSet`, `Rule`, `DomainSpec`, `Classification` and `Placement`, and forwards
+  `structure-ir/ts`.
+- Model 0.12: TypeScript class decorators (`@Component`, `@Injectable`) come from the Model's
+  `decorators` property and TypeScript field, property and parameter types from its
+  `declared_type` relations, so classes are placed without reading any source.
+- The `classify + matrix + graph` benchmark runs on 3 000 entities (about 8 ms).
+
+### Changed
+
+- Dependencies: `model-*` 0.11 -> 0.12.
+- Breaking (Rust API): `ViewNode::kind` is a `String`, and `structure_model::Direction` is now
+  the impact direction (`model-analysis`'s is `ModelDirection`).
+- Breaking (Rust API): `structure_model::to_graph_with` is gone; `to_graph(&Model)` reads
+  decorators from the Model, and the pipeline and wasm no longer read sources for them.
+- Docs: `docs/model-substrate.md` (a proposal) is now `docs/structure-model.md`, the guide of
+  the library; the architecture notes, README and CLAUDE.md no longer describe the removed
+  language frontends and SCIP crates.
+
 ## [0.5.0] - 2026-12-03
 
 ### Added

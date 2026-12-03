@@ -1,9 +1,11 @@
-//! classify + matrix on a ~3 000-entity Model. Target: under 100 ms.
+//! classify + matrix (+ graph view) on a ~3 000-entity Model. Target: under 10 ms.
 
 mod synthetic;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use structure_model::{Language, Lens, builtin_rules, builtin_rules_for, classify, matrix};
+use structure_model::{
+    GraphOptions, Language, Lens, builtin_rules, builtin_rules_for, classify, graph, matrix,
+};
 
 fn bench(c: &mut Criterion) {
     // 40 domains, 600 classes with 4 methods: about 3 000 entities.
@@ -13,6 +15,14 @@ fn bench(c: &mut Criterion) {
         b.iter(|| {
             let cls = classify(&model, &rules, Lens::LayerDomain).expect("classify");
             matrix(&model, &cls).expect("matrix")
+        })
+    });
+    c.bench_function("classify+matrix+graph 3k entities", |b| {
+        b.iter(|| {
+            let cls = classify(&model, &rules, Lens::LayerDomain).expect("classify");
+            let m = matrix(&model, &cls).expect("matrix");
+            let g = graph(&model, &cls, &GraphOptions::default()).expect("graph");
+            (m, g)
         })
     });
 }

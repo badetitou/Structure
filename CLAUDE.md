@@ -1,6 +1,7 @@
 # Structure — notes for Claude
 
-Structure analyses a codebase (Java first, then TS) into a call graph,
+Structure analyses a codebase (Java, TypeScript, Rust, Pharo; any other language
+through a generic tier) into a call graph,
 quotients it into `layer × domain` cells and renders it as an interactive
 matrix. Current architecture and roadmap: `docs/architecture.md` (the POC plan
 `docs/plan.md` is historical). Rust (cargo), on GitHub (`badetitou/Structure`).
@@ -25,31 +26,35 @@ matrix. Current architecture and roadmap: `docs/architecture.md` (the POC plan
 
 - `Cargo.toml` — virtual workspace (edition 2024); `app/` (Tauri) is excluded.
 - `crates/` — one-way deps (as in each `crates/*/Cargo.toml`):
-  `ir` <- `lang-java`/`lang-ts`/`lang-pharo` <- `lang`; `ir` <- `scip`;
-  `ir` <- `classify`; `ir` <- `highlight` <- `git`;
-  `ir`/`lang-*`/`lang`/`scip`/`classify`/`highlight`/`git` <- `core` <- `cli`;
-  `ir`/`lang`/`classify`/`git` <- `wasm` (`classify` dev-depends on `lang` for
-  its tests, `lang` never depends on `classify`):
-  - `ir` (`structure-ir`): `ir` (Graph/Symbol/Edge/Port/ParseStat), `model`
-    (LayerId/LayerDef/Matrix/Impact/Progress), `highlight` (Anchor/Seed/HighlightRequest/
-    Highlight) — contracts, serde only; feature `ts`
+  `ir` <- `lang`; `ir` <- `classify`; `ir` <- `highlight` <- `git`;
+  `ir`/`lang`/`classify` <- `model`;
+  `ir`/`lang`/`model`/`classify`/`highlight`/`git` <- `core` <- `cli`;
+  `ir`/`lang`/`model`/`classify`/`git` <- `wasm` (`classify` dev-depends on `lang`
+  for its tests, `lang` never depends on `classify`). The code model is
+  `badetitou/model` (`model-*` 0.12 from crates.io); Structure has no language
+  frontend, no SCIP reader and no graph IR of its own beyond `structure-ir::Graph`
+  (the classifier's input, read from a Model by `model`):
+  - `ir` (`structure-ir`): `ir` (Graph/Symbol/Edge/Port), `model`
+    (LayerId/LayerDef/Matrix/Classification/Impact/Progress), `highlight` (Anchor/Seed/
+    HighlightRequest/Highlight) — contracts, serde only; feature `ts`
     derives the TS declarations (ts-rs; module `ts`, test `generated_ts_types`).
-  - `lang-pharo` (`structure-lang-pharo`): hand-written Tonel reader (classes,
-    methods, superclass and `Uses` edges; no `Call` edges yet).
-  - `lang-java`, `lang-ts` (`structure-lang-*`): tree-sitter frontends (symbols,
-    ranges, annotations, supertype and `Uses` edges; `ext:<Name>` = external type).
   - `lang` (`structure-lang`): pure (wasm-safe) language registry — `Frontend`
-    trait (`language`, `extensions`, `is_source`, `parse_sources` over in-memory
-    files → `ParseOutput { graph, stats }` (generic named counters, e.g. Pharo's
-    sends), `default_rules`, `module_separator`), `all()`/`frontend()`,
-    `detect_by_paths` (majority of sources, ties Java > TypeScript > Pharo > Rust > Python;
-    Rust has dedicated rules, Python only detection + the generic rules).
-    Owns the embedded default rules `crates/lang/rules/*.toml` (layer/domain rules and
-    `[[layer]]` declarations, see `crates/lang/rules/README.md`), kept as plain
-    strings (validated by `classify`'s tests).
-  - `scip` (`structure-scip`): `scip` reads `index.scip`; `link` joins SCIP
-    occurrences to tree-sitter symbols → `Call`/`Uses`/`Implements` edges;
-    `metrics` (run stats; parser stats rendered by `parse_stats_lines`).
+    trait (`language`, `extensions`, `is_source`, `default_rules`,
+    `module_separator`, `tier`), `all()`/`frontend()`, `detect_by_paths` (majority
+    of sources, ties Java > TypeScript > Pharo > Rust > Python). Java, TypeScript,
+    Pharo and Rust have dedicated rules; any other language (Python) gets the
+    generic tier. Owns the embedded default rules `crates/lang/rules/*.toml`
+    (layer/domain rules and `[[layer]]` declarations, see
+    `crates/lang/rules/README.md`), kept as plain strings (validated by
+    `classify`'s tests).
+  - `model` (`structure-model`): Structure as a library over a `model_core::Model`
+    (guide: `docs/structure-model.md`). `classify` (per entity language),
+    `matrix`, `graph`, `impact`/`reach` (propagation by `model-analysis`, then
+    projection on cells), `builtin_rules_for`/`parse_rules`, `model_from_sources`
+    (in-memory sources, no I/O), `StructureError` with stable codes; `adapter`
+    reads a Model into the classifier's `Graph` (annotations = the `annotations`
+    and `decorators` properties). Feature `ts` forwards `structure-ir/ts` and
+    `structure-classify/ts`. Benchmark: `cargo bench -p structure-model`.
   - `classify` (`structure-classify`): `classify` (`RuleSet`: parse, merge,
     validate rules TOML; classification by rules + module separator); `layers` (`Layers`: the
     declared `LayerDef`s sorted by order, `unknown` implicit and last);
@@ -64,21 +69,17 @@ matrix. Current architecture and roadmap: `docs/architecture.md` (the POC plan
     highlight → `Impact::from_highlight`; `ImpactIndex` = `HighlightIndex`), `diff`
     (textual diff of a range for the Diff panel) and
     ref/fingerprint helpers (`resolve_base`, `resolve_commit`, `worktree_fingerprint`).
-  - `core` (`structure-core`): facade, re-exports the crates above under their old
-    module names (`ir`, `model`, `java`, `ts`, `pharo`, `scip`, `link`, `metrics`,
-    `classify`, `layers`, `lens`, `matrix`, `impact`, `diff`, `highlight`). Own code:
-    `lang/` (native `LanguageFrontend`
-    trait: marker detection, parse from disk → `ParseOutput`, optional native
-    `Indexer` (command, hint, SCIP cache tag; `None` for Pharo = no SCIP step);
-    `pure()` gives the `structure-lang` frontend; registry `all()`/`frontend()`) and `pipeline/` (`mod`
-    analyze/`detect_languages` + `<root>/.structure/rules.toml` merged over the defaults,
-    `multi` analysis units `(root, language)` — several roots, or one root per
-    language named `<dir> (<language>)` with its own `index.<language>.scip` —
-    merged, first unit's layers win, `reclassify` rules
-    re-applied to a cached graph + `rules_stamp`, `indexer`, `scip_cache`
-    (SCIP documents shared by blob across worktrees), `process`,
-    `progress`, `snapshot`, `history`, `lens`: `Analysis::lens` builds and caches a
-    non-default lens' classification + matrix, `lens_cells` maps an impact's
+  - `core` (`structure-core`): facade, re-exports `classify`, `layers`, `lens`,
+    `matrix`, `impact`, `diff`, `highlight`, `ir`, `model` (the wire types). Own code:
+    `lang/` (native marker detection per language; no parsing) and `pipeline/`
+    (`mod` analyze/`detect_languages` + `<root>/.structure/rules.toml` merged over
+    the defaults; `model_build` builds one `(root, language)` unit as a Model with
+    `model-factory` — detection, SCIP indexing and reuse, tree-sitter, enrichers,
+    document cache — then reads it into the graph; `multi` analysis units
+    `(root, language)` — several roots, or one root per language named
+    `<dir> (<language>)` with its own `index.<language>.scip` — merged, first
+    unit's layers win; `reclassify` rules re-applied to a cached graph +
+    `rules_stamp`; `snapshot`, `history`; `lens`: `lens_cells` maps an impact's
     symbols to a lens' cells) and
     `linker` (`Linker` trait + registry `all()`, `run()`: turns symbol `ports`
     — `Port { protocol, role: Provides|Requires, key }` — into
@@ -100,6 +101,7 @@ matrix. Current architecture and roadmap: `docs/architecture.md` (the POC plan
   (`lens.ts`: lens ids and pure rules), `src/workspace/` panel registry +
   dockview glue + `context.ts` (`ViewContext`: what views read and do, instead of the stores; per-panel display options in `displays.svelte.ts`/`paneldisplay.ts`), `src/lib/components` Svelte components (`matrix/`, `workspace/`, `ui/`). See `app/README.md`.
 - `docs/` — `architecture.md` (current target, roadmap and remaining gaps),
+  `structure-model.md` (the library: API, languages, what is read from the Model),
   `plan.md` (historical POC plan), `api.md` (Tauri API contract), `samples/*.json`.
 - `scripts/` — fetch and index fixtures; `tests/golden/` — expected classifications.
 - `fixtures/` (gitignored) — sample projects. Tests needing them read env

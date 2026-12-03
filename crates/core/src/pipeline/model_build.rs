@@ -86,11 +86,9 @@ pub(super) fn build(
             root.display()
         );
     }
-    let graph = structure_model::to_graph_with(&build.model, &|file| {
-        std::fs::read_to_string(root.join(file)).ok()
-    })
-    .map_err(|e| anyhow::anyhow!("{e}"))
-    .with_context(|| format!("reading the model of {}", root.display()))?;
+    let graph = structure_model::to_graph(&build.model)
+        .map_err(|e| anyhow::anyhow!("{e}"))
+        .with_context(|| format!("reading the model of {}", root.display()))?;
     Ok(Built {
         graph,
         model: Arc::new(build.model),
