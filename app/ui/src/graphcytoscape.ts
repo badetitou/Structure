@@ -19,6 +19,7 @@ export const GRAPH_STYLES: StylesheetJson = [
   { selector: "edge", style: {
     width: "data(width)", "line-color": "data(colour)", "target-arrow-color": "data(colour)",
     "target-arrow-shape": "triangle", "curve-style": "straight",
+    "line-style": (edge: EdgeSingular) => (edge.data("dashed") ? "dashed" : "solid"),
     opacity: (edge: EdgeSingular) => edge.data("opacity"), "overlay-opacity": 0,
   } },
   { selector: "core", style: {

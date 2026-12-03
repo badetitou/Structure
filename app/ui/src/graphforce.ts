@@ -5,6 +5,8 @@ export const FORCE_LINK_LIMIT = 50_000;
 
 export interface ForceNode extends SimulationNodeDatum {
   id: string; radius?: number; targetX?: number; targetY?: number; application?: string; group?: string;
+  /** Pulled hard onto its layer row (targetY), only loosely towards targetX. */
+  layered?: boolean;
 }
 export interface ForceLink extends SimulationLinkDatum<ForceNode> { weight: number }
 export type ForceRequest =
@@ -30,7 +32,7 @@ export function graphSimulation(nodes: ForceNode[], links: ForceLink[]) {
     .alphaDecay(0.035)
     .velocityDecay(0.4);
   return grouped ? simulation
-    .force("gravity-x", forceX<ForceNode>((n) => n.targetX ?? 0).strength(0.06))
-    .force("gravity-y", forceY<ForceNode>((n) => n.targetY ?? 0).strength(0.06))
+    .force("gravity-x", forceX<ForceNode>((n) => n.targetX ?? 0).strength((n) => n.layered ? (n.group ? 0.1 : 0.015) : 0.06))
+    .force("gravity-y", forceY<ForceNode>((n) => n.targetY ?? 0).strength((n) => n.layered ? 0.35 : 0.06))
     : simulation.force("center", forceCenter(0, 0));
 }

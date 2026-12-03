@@ -1,16 +1,54 @@
 import type { Matrix, SymbolGraph } from "./api";
+import { BAND_HEIGHT } from "./graphlayers";
 import type { GraphLevel, GraphPoint } from "./graphlayout";
 
-export type GravityMode = "free" | "communities" | "applications" | "nested";
+export type GravityMode = "free" | "communities" | "applications" | "nested" | "layers" | "layers-communities";
 export interface GravityGroup { application: string; community: string | null }
-export interface GravityTarget extends GraphPoint { application?: string; group?: string }
+export interface GravityTarget extends GraphPoint { application?: string; group?: string; layered?: boolean }
 
 export const GRAVITY_MODES: readonly { id: GravityMode; label: string }[] = [
   { id: "free", label: "Free force" },
   { id: "communities", label: "Community islands" },
   { id: "applications", label: "Application islands" },
   { id: "nested", label: "Applications + communities" },
+  { id: "layers", label: "Layers (rows)" },
+  { id: "layers-communities", label: "Layers × communities" },
 ];
+
+const COLUMN_GAP = 520;
+
+/** Layer rank sets the row (strongly); communities, when asked for, set the column. */
+function layeredGravity(
+  withCommunities: boolean, groups: ReadonlyMap<string, GravityGroup>, level: GraphLevel,
+  layers: ReadonlyMap<string, number>,
+): Map<string, GravityTarget> {
+  const column = (g: GravityGroup) => !withCommunities || !g.community ? ""
+    : g.community.startsWith("singletons/") ? "singletons" : g.community;
+  const sizes = new Map<string, number>();
+  for (const [id, g] of groups) {
+    if (level.cellMap.has(id)) sizes.set(column(g), (sizes.get(column(g)) ?? 0) + 1);
+  }
+  const order = [...sizes].sort((a, b) => Number(a[0] === "singletons") - Number(b[0] === "singletons")
+    || b[1] - a[1] || a[0].localeCompare(b[0])).map(([key]) => key);
+  const xs = new Map(order.map((key, i) => [key, (i - (order.length - 1) / 2) * COLUMN_GAP]));
+  const sums = new Map<string, GravityTarget & { count: number }>();
+  for (const [id, g] of groups) {
+    const node = level.cellMap.get(id);
+    if (node === undefined) continue;
+    const key = column(g);
+    const x = xs.get(key) ?? 0, y = (layers.get(id) ?? 0) * BAND_HEIGHT;
+    const sum = sums.get(node);
+    if (sum) {
+      sum.x += x;
+      sum.y += y;
+      sum.count++;
+      if (sum.group !== (withCommunities ? key : undefined)) sum.group = undefined;
+    } else sums.set(node, { x, y, count: 1, layered: true, group: withCommunities ? key : undefined });
+  }
+  return new Map([...sums].map(([id, sum]) => [id, {
+    x: sum.x / sum.count, y: sum.y / sum.count, group: sum.group, layered: true,
+  }]));
+}
 
 /** Multi-project analyses prefix file paths and domains with the declared project name. */
 export function graphApplication(matrix: Matrix, path: string): string {
@@ -45,8 +83,12 @@ function centres(radii: ReadonlyMap<string, number>, gap = 600): Map<string, Gra
 /** One target per bounded simulation representative, never another force per source symbol. */
 export function graphGravity(
   mode: GravityMode, groups: ReadonlyMap<string, GravityGroup>, level: GraphLevel,
+  layers: ReadonlyMap<string, number> = new Map(),
 ): Map<string, GravityTarget> {
   if (mode === "free") return new Map();
+  if (mode === "layers" || mode === "layers-communities") {
+    return layeredGravity(mode === "layers-communities", groups, level, layers);
+  }
   const counts = new Map<string, number>();
   const applications = new Map<string, string>();
   const keyOf = (g: GravityGroup) => mode === "applications" ? g.application :
