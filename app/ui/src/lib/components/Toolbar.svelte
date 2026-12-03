@@ -149,6 +149,24 @@
       onPressedChange={(v) => actions.setShowRpc(v)}>RPC links</Toggle
     >
   {/if}
+  {#if !graphActive && lens.matrix}
+    <Toggle
+      variant="outline"
+      size="sm"
+      class="px-2"
+      aria-label="Read the matrix against the layer order"
+      pressed={options.conformance}
+      onPressedChange={(v) => actions.setConformance(v)}>Layer conformance</Toggle
+    >
+    <Toggle
+      variant="outline"
+      size="sm"
+      class="px-2"
+      aria-label="Colour cells by community"
+      pressed={options.communities}
+      onPressedChange={(v) => actions.setCommunities(v)}>Communities</Toggle
+    >
+  {/if}
   {#if !lens.multi && !embedded}
   {@render divider()}
   <ImpactRange />

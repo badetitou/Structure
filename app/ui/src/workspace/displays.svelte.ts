@@ -15,6 +15,8 @@ export class PanelDisplayState implements PanelDisplay {
   aligned = $state(true);
   showHttp = $state(true);
   showRpc = $state(true);
+  conformance = $state(false);
+  communities = $state(false);
   lens = $state(DEFAULT_LENS);
 
   constructor(
@@ -30,6 +32,8 @@ export class PanelDisplayState implements PanelDisplay {
     if (d.aligned !== undefined) this.aligned = d.aligned;
     if (d.showHttp !== undefined) this.showHttp = d.showHttp;
     if (d.showRpc !== undefined) this.showRpc = d.showRpc;
+    if (d.conformance !== undefined) this.conformance = d.conformance;
+    if (d.communities !== undefined) this.communities = d.communities;
     if (d.lens !== undefined) this.lens = d.lens;
   }
 

@@ -8,6 +8,8 @@ const defaults: PanelDisplay = {
   aligned: false,
   showHttp: false,
   showRpc: true,
+  conformance: false,
+  communities: false,
   lens: "layer-domain",
 };
 
@@ -21,11 +23,11 @@ describe("panel display params", () => {
   });
 
   it("read a stored display, field by field", () => {
-    const display = { mode: "flame", transposed: false, aligned: true, showHttp: true, showRpc: false, lens: "layer-package" };
+    const display = { mode: "flame", transposed: false, aligned: true, showHttp: true, showRpc: false, conformance: false, communities: false, lens: "layer-package" };
     expect(parseDisplay({ display }, defaults)).toEqual({ display, stored: true });
     // Missing or malformed fields take the defaults'; an unknown mode is the normal view.
     expect(parseDisplay({ display: { mode: "weird", transposed: "yes", showRpc: false } }, defaults)).toEqual({
-      display: { mode: "normal", transposed: true, aligned: false, showHttp: false, showRpc: false, lens: "layer-domain" },
+      display: { mode: "normal", transposed: true, aligned: false, showHttp: false, showRpc: false, conformance: false, communities: false, lens: "layer-domain" },
       stored: true,
     });
     expect(parseDisplay({ display: {} }, defaults).display).toEqual(defaults);

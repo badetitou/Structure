@@ -220,7 +220,7 @@ describe("view context, per panel display", () => {
     expect(pa.panel).toBe("matrix");
     expect(pb.panel).toBe("matrix-2");
     // Migration: the first panel adopts the global options and stores them once.
-    expect(a.writes).toEqual([{ mode: "normal", transposed: false, aligned: options.aligned, showHttp: options.showHttp, showRpc: options.showRpc, lens: "layer-domain" }]);
+    expect(a.writes).toEqual([{ mode: "normal", transposed: false, aligned: options.aligned, showHttp: options.showHttp, showRpc: options.showRpc, conformance: options.conformance, communities: options.communities, lens: "layer-domain" }]);
     expect(b.writes).toEqual([]);
     expect([pa.lens.display.mode, pb.lens.display.mode]).toEqual(["normal", "dense"]);
     expect([pa.lens.display.transposed, pb.lens.display.transposed]).toEqual([false, true]);

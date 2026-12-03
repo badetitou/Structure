@@ -53,6 +53,8 @@ export interface DisplayView {
   readonly aligned: boolean;
   readonly showHttp: boolean;
   readonly showRpc: boolean;
+  readonly conformance: boolean;
+  readonly communities: boolean;
   readonly angledLabels: boolean;
 }
 
@@ -172,6 +174,8 @@ export interface ViewActions {
   setAligned(on: boolean): void;
   setShowHttp(on: boolean): void;
   setShowRpc(on: boolean): void;
+  setConformance(on: boolean): void;
+  setCommunities(on: boolean): void;
   /** Shows the panel (the active one, for the base context) through lens `id`. */
   setLens(id: string): void;
   /** Retries what the context's lens could not load (see `session.retryLens`). */
@@ -210,6 +214,8 @@ export function createViewContext(): ViewContext {
       aligned: options.aligned,
       showHttp: options.showHttp,
       showRpc: options.showRpc,
+      conformance: options.conformance,
+      communities: options.communities,
       // A new panel starts on the default lens: the lens is not a global preference.
       lens: DEFAULT_LENS,
     }),
@@ -219,6 +225,8 @@ export function createViewContext(): ViewContext {
       if (patch.aligned !== undefined) options.setAligned(patch.aligned);
       if (patch.showHttp !== undefined) options.setShowHttp(patch.showHttp);
       if (patch.showRpc !== undefined) options.setShowRpc(patch.showRpc);
+      if (patch.conformance !== undefined) options.setConformance(patch.conformance);
+      if (patch.communities !== undefined) options.setCommunities(patch.communities);
     },
   );
   // The base context's display: the active matrix panel's, else the global defaults.
@@ -294,6 +302,8 @@ export function createViewContext(): ViewContext {
     setAligned: (on) => displays.set({ aligned: on }),
     setShowHttp: (on) => displays.set({ showHttp: on }),
     setShowRpc: (on) => displays.set({ showRpc: on }),
+    setConformance: (on) => displays.set({ conformance: on }),
+    setCommunities: (on) => displays.set({ communities: on }),
     setLens: (id) => displays.set({ lens: id }),
     retryLens: () => session.retryLens(baseLens()),
     setAngledLabels: (on) => options.setAngledLabels(on),
@@ -339,6 +349,8 @@ export function createViewContext(): ViewContext {
       setAligned: (on) => set({ aligned: on }),
       setShowHttp: (on) => set({ showHttp: on }),
       setShowRpc: (on) => set({ showRpc: on }),
+      setConformance: (on) => set({ conformance: on }),
+      setCommunities: (on) => set({ communities: on }),
       setLens: (lens) => set({ lens }),
       retryLens: () => session.retryLens(panelLens()),
     };
@@ -424,6 +436,12 @@ function displayOf(own: () => Omit<PanelDisplay, "lens">): DisplayView {
     },
     get showRpc() {
       return own().showRpc;
+    },
+    get conformance() {
+      return own().conformance;
+    },
+    get communities() {
+      return own().communities;
     },
     get angledLabels() {
       return options.angledLabels;

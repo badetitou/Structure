@@ -21,6 +21,10 @@ export class ViewOptions {
   showHttp = $state(loadShowHttp());
   /** Draw GWT RPC links. */
   showRpc = $state(loadShowRpc());
+  /** Matrix: read edges and cells against the layer order (conformance.ts). */
+  conformance = $state(false);
+  /** Matrix: colour cells by community (cellcommunities.ts). */
+  communities = $state(false);
   /** Domains as rows and layers as columns. */
   transposed = $state(loadTransposed());
   /** Multi-project matrix: front and back domains share rows, projects get their own layer segment. */
@@ -39,6 +43,12 @@ export class ViewOptions {
   setShowRpc(on: boolean) {
     this.showRpc = on;
     saveShowRpc(on);
+  }
+  setConformance(on: boolean) {
+    this.conformance = on;
+  }
+  setCommunities(on: boolean) {
+    this.communities = on;
   }
   setTransposed(on: boolean) {
     this.transposed = on;

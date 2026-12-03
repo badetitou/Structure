@@ -14,6 +14,8 @@
   import { defaultEdgeOpacity } from "../../cellstate";
   import { FLAME_MAX_COLUMNS, MAX_COLUMNS, aggregate, aggregateImpact, bands, columns, flatColumns, initialExpanded, remapExpanded } from "../../domaintree";
   import { adjacency, reach, visibleEdges, type RemoteKind } from "../../graph";
+  import { cellCommunities } from "../../cellcommunities";
+  import { absentCells, edgeConformance, layerRanks } from "../../conformance";
   import { overlayViews } from "../../multioverlay";
   import type { OverlayHit } from "../../multioverlay";
   import { BAND_DENSE, BAND_NORMAL, STROKE_DENSE, STROKE_NORMAL, layout } from "../../layout";
@@ -112,11 +114,18 @@
   // Edges are drawn in normal mode only.
   const showHttp = $derived(options.showHttp);
   const showRpc = $derived(options.showRpc);
+  // Prototype: read the matrix against the layer order (see conformance.ts).
+  const conformanceOn = $derived(options.conformance);
+  const ranks = $derived(layerRanks(matrix.layers));
+  const cellById = $derived(new Map(vm.cells.map((c) => [c.id, c])));
+  const absent = $derived(conformanceOn ? absentCells(vm.cells, vm.edges, ranks) : new Set<string>());
+  const communities = $derived(options.communities ? cellCommunities(vm.cells, vm.edges) : null);
   const tiled = (list: readonly CellEdge[], kind?: RemoteKind) =>
     list.flatMap((edge) => {
       const from = tileById.get(edge.from);
       const to = tileById.get(edge.to);
-      return from && to ? [{ edge, from, to, kind, key: `${kind?.[0] ?? "c"}${edge.from}\u0000${edge.to}` }] : [];
+      const conf = conformanceOn && !kind ? edgeConformance(edge.from, edge.to, cellById, ranks) : null;
+      return from && to ? [{ edge, from, to, kind, conf, key: `${kind?.[0] ?? "c"}${edge.from}\u0000${edge.to}` }] : [];
     });
   const edgeTiles = $derived(
     lay.detailed ? [
@@ -292,7 +301,7 @@
   }
 </script>
 
-<div bind:this={host} class="matrix-view flex min-w-0 flex-1 overflow-hidden">
+<div bind:this={host} class="matrix-view relative flex min-w-0 flex-1 overflow-hidden">
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <svg
     bind:this={svg}
@@ -304,7 +313,7 @@
     {onclickcapture}
   >
     <defs>
-      {#each [["a-def", "var(--edge)"], ["a-fwd", "var(--fwd)"], ["a-bwd", "var(--bwd)"], ["a-imp", "var(--edge-impact)"], ["a-http", "var(--edge-http)"], ["a-rpc", "var(--edge-rpc)"]] as [id, color] (id)}
+      {#each [["a-def", "var(--edge)"], ["a-fwd", "var(--fwd)"], ["a-bwd", "var(--bwd)"], ["a-imp", "var(--edge-impact)"], ["a-viol", "var(--edge-violation)"], ["a-http", "var(--edge-http)"], ["a-rpc", "var(--edge-rpc)"]] as [id, color] (id)}
         <marker {id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
           <path d="M0,0 L10,5 L0,10 z" style:fill={color} />
         </marker>
@@ -345,7 +354,7 @@
         {/each}
         <!-- Edges sit under the cells -->
         {#each edgeTiles as e (e.key)}
-          <MatrixEdge edge={e.edge} from={e.from} to={e.to} {hover} impact={shownImpact} kind={e.kind} />
+          <MatrixEdge edge={e.edge} from={e.from} to={e.to} {hover} impact={shownImpact} kind={e.kind} conf={e.conf} />
         {/each}
         {#each cellTiles as c (c.cell.id)}
           <MatrixCell
@@ -356,6 +365,8 @@
             {hover}
             impact={shownImpact}
             hits={multiView ? (multiView.hits.get(c.cell.id) ?? NO_HITS) : null}
+            absent={absent.has(c.cell.id)}
+            community={communities?.of.get(c.cell.id) ?? null}
             onhover={setHover}
             onselect={(cell) => actions.selectCell(cell)}
           />
@@ -375,6 +386,18 @@
       </g>
     </g>
   </svg>
+  {#if communities || conformanceOn}
+  <div class="conformance">
+    {#if communities}
+      <span class="key">{communities.count} communities, {communities.crossLayer} across layers</span>
+    {/if}
+    {#if conformanceOn}
+      <span class="key"><i class="back"></i>back-call</span>
+      <span class="key"><i class="skip"></i>skips layers</span>
+      <span class="key"><i class="absent"></i>reaches no lower layer</span>
+    {/if}
+  </div>
+  {/if}
 </div>
 
 <style>
@@ -402,6 +425,41 @@
   }
   .slot-dense {
     fill: var(--tile);
+  }
+  .conformance {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 3px 8px;
+    font-size: 11px;
+    color: var(--foreground);
+    background: var(--tile);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+  .key {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .key i {
+    display: inline-block;
+    width: 16px;
+    height: 0;
+    border-top: 2px solid var(--edge);
+  }
+  .key i.back {
+    border-top-color: var(--edge-violation);
+  }
+  .key i.skip {
+    border-top-style: dashed;
+  }
+  .key i.absent {
+    height: 8px;
+    border: 1.5px dotted var(--edge-violation);
   }
   .selected {
     fill: none;

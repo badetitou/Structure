@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { communityColour } from "../../../cellcommunities";
   import { layerLabel } from "../../../aligned";
   import type { LayerDef } from "../../../api";
   import { DEFAULT_FILL, hoverCellPaint, impactCellPaint } from "../../../cellstate";
@@ -19,6 +20,8 @@
     hover,
     impact,
     hits = null,
+    absent = false,
+    community = null,
     onhover,
     onselect,
   }: {
@@ -31,6 +34,10 @@
     impact: ImpactView | null;
     /** Several overlays drawn together: the ones hitting this cell (empty: none); null otherwise. */
     hits?: readonly OverlayHit[] | null;
+    /** Conformance overlay: the cell reaches no lower layer. */
+    absent?: boolean;
+    /** Community overlay: index of the cell's community; null: none shown. */
+    community?: number | null;
     onhover: (id: string | null) => void;
     onselect: (cell: ViewCell) => void;
   } = $props();
@@ -75,12 +82,18 @@
     style:fill={paint.fill}
     class:lit={paint.opacity === 1}
     class:changed
+    class:absent
     onmouseenter={() => onhover(cell.id)}
     onmouseleave={() => onhover(null)}
     onclick={() => onselect(cell)}
   >
     <title>{hitsTitle(label, hits ?? undefined)}</title>
   </rect>
+  {#if community !== null}
+    <rect class="community" x={tile.x + inset} y={tile.y + inset} width={tile.w - 2 * inset} height={detailed ? 6 : 3} style:fill={communityColour(community)}>
+      <title>{label}: community {community + 1}</title>
+    </rect>
+  {/if}
   {#each bands as b, i (i)}
     <rect class="band" x={b.r.x} y={b.r.y} width={b.r.w} height={b.r.h} style:fill={b.colour} style:fill-opacity={b.opacity} />
     {#if b.changed}
@@ -106,6 +119,10 @@
   .dense {
     stroke-width: 0.5;
   }
+  .absent:not(.changed) {
+    stroke: var(--edge-violation);
+    stroke-dasharray: 2 2;
+  }
   .changed {
     stroke: var(--changed-outline);
     stroke-width: 2;
@@ -115,6 +132,9 @@
   }
   /* Bands of the overlays hitting the cell; the cell under them takes the pointer. */
   .band {
+    pointer-events: none;
+  }
+  .community {
     pointer-events: none;
   }
   .marker {

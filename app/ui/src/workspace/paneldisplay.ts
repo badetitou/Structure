@@ -13,6 +13,8 @@ export interface PanelDisplay {
   aligned: boolean;
   showHttp: boolean;
   showRpc: boolean;
+  conformance: boolean;
+  communities: boolean;
   /** Lens id; the default lens unless the panel picked another. */
   lens: string;
 }
@@ -25,6 +27,8 @@ export function snapshot(d: PanelDisplay): PanelDisplay {
     aligned: d.aligned,
     showHttp: d.showHttp,
     showRpc: d.showRpc,
+    conformance: d.conformance,
+    communities: d.communities,
     lens: d.lens,
   };
 }
@@ -48,6 +52,8 @@ export function parseDisplay(params: unknown, fallback: PanelDisplay): { display
       aligned: bool(o.aligned, fallback.aligned),
       showHttp: bool(o.showHttp, fallback.showHttp),
       showRpc: bool(o.showRpc, fallback.showRpc),
+      conformance: bool(o.conformance, fallback.conformance),
+      communities: bool(o.communities, fallback.communities),
       lens: o.lens === undefined ? fallback.lens : parseLens(o.lens),
     },
     stored: true,
