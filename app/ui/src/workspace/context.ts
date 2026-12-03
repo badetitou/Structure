@@ -54,6 +54,8 @@ export interface DisplayView {
   readonly showHttp: boolean;
   readonly showRpc: boolean;
   readonly angledLabels: boolean;
+  /** Height of a layer row in the graph view (app-wide). */
+  readonly graphRowHeight: number;
 }
 
 /** The lens: the analysis and the matrix shown, with what a view needs to derive its view model. */
@@ -177,6 +179,7 @@ export interface ViewActions {
   /** Retries what the context's lens could not load (see `session.retryLens`). */
   retryLens(): void;
   setAngledLabels(on: boolean): void;
+  setGraphRowHeight(height: number): void;
 }
 
 /** Everything a view gets: the read side (reactive getters) and its actions. */
@@ -297,6 +300,7 @@ export function createViewContext(): ViewContext {
     setLens: (id) => displays.set({ lens: id }),
     retryLens: () => session.retryLens(baseLens()),
     setAngledLabels: (on) => options.setAngledLabels(on),
+    setGraphRowHeight: (height) => options.setGraphRowHeight(height),
   };
   const make = (panel: string | null, lens: LensView, overlays: OverlaysView, actions: ViewActions): ViewContext => ({
     lens,
@@ -427,6 +431,9 @@ function displayOf(own: () => Omit<PanelDisplay, "lens">): DisplayView {
     },
     get angledLabels() {
       return options.angledLabels;
+    },
+    get graphRowHeight() {
+      return options.graphRowHeight;
     },
   };
 }

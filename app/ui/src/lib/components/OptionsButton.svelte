@@ -3,6 +3,7 @@
   import XIcon from "@lucide/svelte/icons/x";
   import { Button } from "$lib/components/ui/button";
   import * as ToggleGroup from "$lib/components/ui/toggle-group";
+  import { BAND_MAX, BAND_MIN } from "../../graphlayers";
   import ThemeSwitch from "../../ThemeSwitch.svelte";
   import { getViewContext } from "../../workspace/context";
 
@@ -71,6 +72,30 @@
             <ToggleGroup.Item value="90" class="px-2">Vertical</ToggleGroup.Item>
             <ToggleGroup.Item value="45" class="px-2">45°</ToggleGroup.Item>
           </ToggleGroup.Root>
+        </div>
+      </section>
+      <section class="flex flex-col gap-3">
+        <h2 class="m-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Graph</h2>
+        <div class="flex flex-col gap-2">
+          <span class="flex flex-col">
+            <span>Layer row height</span>
+            <span class="text-xs text-muted-foreground"
+              >Vertical space of each layer row. Also set from the graph toolbar or by dragging a row border.</span
+            >
+          </span>
+          <span class="flex items-center gap-2">
+            <input
+              type="range"
+              aria-label="Graph layer row height"
+              class="min-w-0 flex-1"
+              min={BAND_MIN}
+              max={BAND_MAX}
+              step="20"
+              value={lens.display.graphRowHeight}
+              onchange={(e) => actions.setGraphRowHeight(Number(e.currentTarget.value))}
+            />
+            <span class="w-10 text-right text-xs text-muted-foreground tabular-nums">{lens.display.graphRowHeight}</span>
+          </span>
         </div>
       </section>
     </div>

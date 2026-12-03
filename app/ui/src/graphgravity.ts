@@ -20,7 +20,7 @@ const COLUMN_GAP = 520;
 /** Layer rank sets the row (strongly); communities, when asked for, set the column. */
 function layeredGravity(
   withCommunities: boolean, groups: ReadonlyMap<string, GravityGroup>, level: GraphLevel,
-  layers: ReadonlyMap<string, number>,
+  layers: ReadonlyMap<string, number>, bandHeight: number,
 ): Map<string, GravityTarget> {
   const column = (g: GravityGroup) => !withCommunities || !g.community ? ""
     : g.community.startsWith("singletons/") ? "singletons" : g.community;
@@ -36,7 +36,7 @@ function layeredGravity(
     const node = level.cellMap.get(id);
     if (node === undefined) continue;
     const key = column(g);
-    const x = xs.get(key) ?? 0, y = (layers.get(id) ?? 0) * BAND_HEIGHT;
+    const x = xs.get(key) ?? 0, y = (layers.get(id) ?? 0) * bandHeight;
     const sum = sums.get(node);
     if (sum) {
       sum.x += x;
@@ -83,11 +83,11 @@ function centres(radii: ReadonlyMap<string, number>, gap = 600): Map<string, Gra
 /** One target per bounded simulation representative, never another force per source symbol. */
 export function graphGravity(
   mode: GravityMode, groups: ReadonlyMap<string, GravityGroup>, level: GraphLevel,
-  layers: ReadonlyMap<string, number> = new Map(),
+  layers: ReadonlyMap<string, number> = new Map(), bandHeight = BAND_HEIGHT,
 ): Map<string, GravityTarget> {
   if (mode === "free") return new Map();
   if (mode === "layers" || mode === "layers-communities") {
-    return layeredGravity(mode === "layers-communities", groups, level, layers);
+    return layeredGravity(mode === "layers-communities", groups, level, layers, bandHeight);
   }
   const counts = new Map<string, number>();
   const applications = new Map<string, string>();

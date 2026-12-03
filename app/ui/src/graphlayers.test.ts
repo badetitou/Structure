@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Matrix } from "./api";
-import { edgeLook, edgeRole, layerConformance, layerRanks, nodeLayers } from "./graphlayers";
+import { BAND_HEIGHT, BAND_MAX, BAND_MIN, clampBand, edgeLook, edgeRole, layerConformance, layerRanks, nodeLayers } from "./graphlayers";
 import type { GraphLevel } from "./graphlayout";
 
 const matrix = {
@@ -63,5 +63,14 @@ describe("edge visibility", () => {
     expect(edgeLook("down", "def", "focus", true).show).toBe(true);
     expect(edgeLook("down", "def", "all", false).show).toBe(true);
     expect(edgeLook("skip", "def", "all", false).dashed).toBe(true);
+  });
+});
+
+describe("row height", () => {
+  it("stays within the slider range and falls back on garbage", () => {
+    expect(clampBand(10)).toBe(BAND_MIN);
+    expect(clampBand(99_999)).toBe(BAND_MAX);
+    expect(clampBand(400.4)).toBe(400);
+    expect(clampBand(Number.NaN)).toBe(BAND_HEIGHT);
   });
 });

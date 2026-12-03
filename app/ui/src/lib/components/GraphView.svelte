@@ -11,7 +11,7 @@
   import { cellGraphMatrix, matrixColours, symbolImpact, symbolMatrix } from "../../graphdata";
   import { GRAVITY_MODES, graphGravity, type GravityMode } from "../../graphgravity";
   import {
-    BAND_HEIGHT, edgeLook, edgeRole, layerConformance, layerRanks, nodeLayers, type EdgeMode,
+    BAND_MAX, BAND_MIN, clampBand, edgeLook, edgeRole, layerConformance, layerRanks, nodeLayers, type EdgeMode,
   } from "../../graphlayers";
   import { communityHulls } from "../../graphhulls";
   import type { CommunityResult } from "../../graphcommunities";
@@ -41,6 +41,8 @@
   let layoutMode = $state<GravityMode>("layers");
   let edgeMode = $state<EdgeMode>("focus");
   let showHulls = $state(true);
+  /** Row height while a drag or the slider is held: only the bands preview it, nothing is re-laid out yet. */
+  let previewHeight = $state<number | null>(null);
   let legendOpen = $state(false);
   let retry = $state(0);
   let loaded = $state.raw<{ matrix: Matrix; graph: SymbolGraph } | null>(null);
@@ -130,6 +132,8 @@
     cellMap: new Map(matrix.cells.map((c) => [c.id, c.id])),
   });
   const pinCount = $derived(pinned?.layout === layout ? pinned.points.size : 0);
+  const bandHeight = $derived(lens.display.graphRowHeight);
+  const shownHeight = $derived(previewHeight ?? bandHeight);
   const ranks = $derived(layerRanks(matrix, raw));
   const layered = $derived(layoutMode === "layers" || layoutMode === "layers-communities");
   const nodeRank = $derived(nodeLayers(level0, ranks.leaves));
@@ -138,6 +142,18 @@
   const forceEdges = $derived([...basis.outgoing.values()].flat());
   const applicationCount = $derived(new Set([...source.gravityGroups.values()].map((g) => g.application)).size);
 
+  let appliedHeight = lens.display.graphRowHeight;
+  $effect(() => {
+    // A new row height (toolbar, settings or drag) moves every row: pins and camera no longer fit.
+    const height = bandHeight;
+    untrack(() => {
+      if (height === appliedHeight) return;
+      appliedHeight = height;
+      pinned = null;
+      coordinates = null;
+      camera = null;
+    });
+  });
   $effect(() => {
     const graph = raw;
     if (!graph) return;
@@ -201,7 +217,7 @@
     const current = basis;
     if (raw && !partition && !communityError) { running = false; return; }
     const initial = seeds;
-    const targets = graphGravity(layoutMode, source.gravityGroups, current, ranks.leaves);
+    const targets = graphGravity(layoutMode, source.gravityGroups, current, ranks.leaves, bandHeight);
     const links = forceEdges.slice(0, FORCE_LINK_LIMIT).map((e) => ({ source: e.from, target: e.to, weight: e.weight }));
     void reset;
     // Pins persist through zoom, but belong to this dataset and simulation frontier.
@@ -253,6 +269,41 @@
     };
   });
 
+  function commitRowHeight(height: number) {
+    previewHeight = null;
+    actions.setGraphRowHeight(height);
+  }
+  /** Drag a row border: the border follows the pointer, every row takes the matching height. */
+  function dragBorder(event: PointerEvent, rank: number) {
+    const handle = event.currentTarget as HTMLElement;
+    const startY = event.clientY, start = bandHeight, scale = box.w / width;
+    handle.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    const heightAt = (e: PointerEvent) => clampBand(((rank + 0.5) * start + (e.clientY - startY) * scale) / (rank + 0.5));
+    const onMove = (e: PointerEvent) => { previewHeight = heightAt(e); };
+    const done = (e: PointerEvent) => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", done);
+      handle.removeEventListener("pointercancel", cancel);
+      commitRowHeight(heightAt(e));
+    };
+    const cancel = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", done);
+      handle.removeEventListener("pointercancel", cancel);
+      previewHeight = null;
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", done);
+    handle.addEventListener("pointercancel", cancel);
+  }
+  function borderKey(event: KeyboardEvent) {
+    const step = event.key === "ArrowDown" ? 20 : event.key === "ArrowUp" ? -20 : 0;
+    if (!step) return;
+    event.preventDefault();
+    event.stopPropagation();
+    actions.setGraphRowHeight(bandHeight + step);
+  }
   function move(next: ViewBox) {
     camera = { layout, box: next, fitWidth: camera?.layout === layout ? camera.fitWidth : fitted.w };
   }
@@ -545,6 +596,15 @@
         <option value="all">All dependencies</option>
       </select>
     </label>
+    {#if layered}
+      <label class="flex items-center gap-1" title="Vertical space given to each layer row">
+        Row height
+        <input type="range" aria-label="Layer row height" min={BAND_MIN} max={BAND_MAX} step="20"
+          value={shownHeight} class="w-24"
+          oninput={(e) => { previewHeight = Number(e.currentTarget.value); }}
+          onchange={(e) => commitRowHeight(Number(e.currentTarget.value))} />
+      </label>
+    {/if}
     <Toggle variant="outline" size="sm" class="h-6 px-2 text-xs" aria-label="Show community regions"
       title="Draw a region around each Louvain community" pressed={showHulls} disabled={!partition}
       onPressedChange={(on) => { showHulls = on; }}>Communities</Toggle>
@@ -589,8 +649,8 @@
         viewBox="{box.x} {box.y} {box.w} {box.h}" preserveAspectRatio="none">
         {#if layered}
           {#each ranks.layers as layer (layer.id)}
-            {@const top = (layer.rank - 0.5) * BAND_HEIGHT}
-            <rect x={box.x} y={top} width={box.w} height={BAND_HEIGHT}
+            {@const top = (layer.rank - 0.5) * shownHeight}
+            <rect x={box.x} y={top} width={box.w} height={shownHeight}
               fill={rgb("--foreground")} fill-opacity={layer.rank % 2 ? 0.045 : 0.015} />
             <line x1={box.x} x2={box.x + box.w} y1={top} y2={top} stroke={rgb("--edge")} stroke-opacity="0.35"
               stroke-width={s} />
@@ -599,7 +659,7 @@
                 ? ` · ${conformance.backBy[layer.rank]} back-call${conformance.backBy[layer.rank] === 1 ? "" : "s"}` : ""}</text>
           {/each}
           {#each conformance.absent as rank (rank)}
-            {@const mid = (rank + 0.5) * BAND_HEIGHT}
+            {@const mid = (rank + 0.5) * shownHeight}
             <line x1={box.x + 24 * s} x2={box.x + 24 * s} y1={mid - 70 * s} y2={mid + 70 * s}
               stroke={rgb("--destructive")} stroke-width={2 * s} stroke-dasharray="{2 * s} {5 * s}" stroke-opacity="0.8" />
             <path d="M {box.x + 24 * s - 6 * s} {mid + 70 * s - 8 * s} L {box.x + 24 * s} {mid + 70 * s} L {box.x + 24 * s + 6 * s} {mid + 70 * s - 8 * s}"
@@ -631,6 +691,27 @@
       onpointerleave={() => { hover = null; }}
       onkeydown={keydown}
     ></div>
+    {#if layered && ranks.layers.length > 1}
+      {#each ranks.layers.slice(0, -1) as layer (layer.id)}
+        {@const y = ((layer.rank + 0.5) * shownHeight - box.y) * width / box.w}
+        {#if y > 0 && y < height}
+          <div
+            class="absolute right-0 left-0 z-10 h-2 -translate-y-1/2 cursor-row-resize hover:bg-ring/40 focus-visible:bg-ring/40 focus-visible:outline-none"
+            style:top="{y}px"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize layer rows (border below {layer.label})"
+            aria-valuemin={BAND_MIN}
+            aria-valuemax={BAND_MAX}
+            aria-valuenow={shownHeight}
+            tabindex="0"
+            title="Drag to change the row height"
+            onpointerdown={(e) => dragBorder(e, layer.rank)}
+            onkeydown={borderKey}
+          ></div>
+        {/if}
+      {/each}
+    {/if}
     {#if pickedSymbol && (chosen?.size ?? 0) <= 1}
       <div class="pointer-events-none absolute top-2 right-2 max-w-[85%] rounded border bg-card/95 px-2 py-1 text-xs">
         <strong>{pickedSymbol.name}</strong> · {pickedSymbol.kind}

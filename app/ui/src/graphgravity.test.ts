@@ -67,4 +67,10 @@ describe("graph gravity layouts", () => {
     expect(grid.get("front-a")?.x).toBe(grid.get("back-a")?.x);
     expect(grid.get("front-a")?.x).not.toBe(grid.get("front-b")?.x);
   });
+
+  it("scales row spacing with the band height", () => {
+    const layers = new Map([["front-a", 0], ["back-a", 1]]);
+    const tall = graphGravity("layers", groups, level, layers, 800);
+    expect(tall.get("back-a")?.y).toBe(800);
+  });
 });

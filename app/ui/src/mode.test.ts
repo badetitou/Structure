@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALIGNED_KEY,
   ANGLED_KEY,
+  GRAPH_ROW_KEY,
   HTTP_KEY,
   MODE_KEY,
   RPC_KEY,
   TRANSPOSED_KEY,
   loadAligned,
   loadAngled,
+  loadGraphRowHeight,
   loadMode,
   loadShowHttp,
   loadShowRpc,
@@ -18,6 +20,7 @@ import {
   parseShowRpc,
   saveAligned,
   saveAngled,
+  saveGraphRowHeight,
   saveMode,
   saveShowHttp,
   saveShowRpc,
@@ -162,5 +165,28 @@ describe("angled labels persistence", () => {
     vi.stubGlobal("localStorage", { getItem: boom, setItem: boom });
     expect(loadAngled()).toBe(false);
     expect(() => saveAngled(true)).not.toThrow();
+  });
+});
+
+describe("graph row height persistence", () => {
+  it("round-trips through storage and clamps stored garbage", () => {
+    const st = memoryStorage();
+    vi.stubGlobal("localStorage", st);
+    expect(loadGraphRowHeight()).toBe(360);
+    saveGraphRowHeight(500);
+    expect(st.getItem(GRAPH_ROW_KEY)).toBe("500");
+    expect(loadGraphRowHeight()).toBe(500);
+    st.setItem(GRAPH_ROW_KEY, "999999");
+    expect(loadGraphRowHeight()).toBe(1200);
+    st.setItem(GRAPH_ROW_KEY, "abc");
+    expect(loadGraphRowHeight()).toBe(360);
+  });
+  it("does not throw when storage is unavailable", () => {
+    const boom = () => {
+      throw new Error("blocked");
+    };
+    vi.stubGlobal("localStorage", { getItem: boom, setItem: boom });
+    expect(loadGraphRowHeight()).toBe(360);
+    expect(() => saveGraphRowHeight(500)).not.toThrow();
   });
 });
