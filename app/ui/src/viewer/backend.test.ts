@@ -50,6 +50,7 @@ describe("viewerBackend", () => {
       diff: false,
       pickFolder: false,
       reclassify: false,
+      symbolGraph: false,
       highlightSources: ["git-diff"],
       lenses: [{ id: "layer-domain", label: "Layer × domain" }],
     });
@@ -103,6 +104,15 @@ describe("api backend seam", () => {
     expect(api.capabilities().history).toBe(false);
     await expect(api.history("p")).rejects.toThrow(/does not support history/);
     await expect(api.reclassify(["p"])).rejects.toThrow(/does not support reclassify/);
+  });
+
+  it("serves the symbol graph when the host provides it", async () => {
+    const graph = { symbols: [], edges: [] } as unknown as api.SymbolGraph;
+    const symbolGraph = vi.fn(async () => graph);
+    api.setBackend(viewerBackend({ impact: wireImpact, cellSymbols: async () => page, symbolGraph }));
+    expect(api.capabilities().symbolGraph).toBe(true);
+    expect(await api.symbolGraph(["p"], null, 0, "layer-domain", 50)).toBe(graph);
+    expect(symbolGraph).toHaveBeenCalledWith(50);
   });
 
   it("declares what the samples support: everything but reloading the rules", () => {

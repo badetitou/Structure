@@ -3,7 +3,7 @@ import "./extension.css";
 import { mount } from "svelte";
 import init, { PrAnalysis } from "@wasm/structure_wasm.js";
 import wasmUrl from "@wasm/structure_wasm_bg.wasm?url";
-import type { CellSymbols, WireImpact } from "../api";
+import type { CellSymbols, SymbolGraph, WireImpact } from "../api";
 import { setBackend } from "../api";
 import { viewerBackend } from "../viewer/backend";
 import Viewer from "../viewer/Viewer.svelte";
@@ -82,6 +82,7 @@ async function main() {
       impact,
       cellSymbols: async (cells, offset, limit) =>
         JSON.parse(analysis.cell_symbols(JSON.stringify(cells), offset, limit)) as CellSymbols,
+      symbolGraph: async (limit) => JSON.parse(analysis.symbol_graph(limit ?? undefined)) as SymbolGraph,
     }),
   );
   target.textContent = "";

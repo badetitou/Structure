@@ -6,12 +6,13 @@ use std::collections::BTreeMap;
 use anyhow::{Context, bail};
 use structure_classify::classify::{RuleSet, classify};
 use structure_classify::layers::Layers;
+use structure_classify::lens::Lens;
 use structure_classify::matrix;
 use structure_classify::merge::{MergedClassification, append_graph, merge_layers};
 use structure_git::changes_from_diff;
 use structure_git::impact::{self, FileChange};
 use structure_ir::ir::{Graph, Language};
-use structure_ir::model::{CellSymbols, Classification, Impact, Matrix, Project};
+use structure_ir::model::{CellSymbols, Classification, Impact, Matrix, Project, SymbolGraph};
 use structure_lang::Frontend;
 
 #[cfg(test)]
@@ -20,6 +21,8 @@ mod wasm;
 
 /// Language of a set of paths (see [`structure_lang::detect_by_paths`]).
 pub use structure_lang::detect_by_paths as detect_language;
+
+const MAX_SYMBOL_GRAPH_EDGES: usize = 50_000;
 
 /// Result of [`analyze_pr`].
 pub struct Analysis {
@@ -33,6 +36,22 @@ impl Analysis {
     /// Top-level symbols of `cells`, `limit` from `offset`.
     pub fn cell_symbols(&self, cells: &[String], offset: usize, limit: usize) -> CellSymbols {
         matrix::cell_symbols(&self.graph, &self.classification, cells, offset, limit)
+    }
+
+    /// Symbol graph in the default lens; `limit` bounds the symbols (and
+    /// caps the edges), `None` keeps everything.
+    pub fn symbol_graph(&self, limit: Option<usize>) -> SymbolGraph {
+        let (symbols, edges) = match limit {
+            Some(n) => (n, MAX_SYMBOL_GRAPH_EDGES),
+            None => (usize::MAX, usize::MAX),
+        };
+        matrix::symbol_graph_in(
+            &self.graph,
+            &self.classification,
+            Lens::default().cell_prefix(),
+            symbols,
+            edges,
+        )
     }
 }
 

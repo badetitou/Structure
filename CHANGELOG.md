@@ -7,6 +7,13 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-03
+
+### Fixed
+
+- The browser extension shows the graph view again: the pull-request analysis now
+  provides the symbol graph (default lens).
+
 ## [0.3.3] - 2026-12-02
 
 ### Added
