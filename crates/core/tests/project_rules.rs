@@ -230,7 +230,7 @@ fn reclassify_matches_the_analysis_then_follows_rule_edits() {
         .collect::<Vec<_>>();
     // Ids are `<project>::<id>`, the project being the second root's dir name.
     let name = second.file_name().unwrap().to_string_lossy();
-    assert_eq!(view, [format!("{name}::a.LoginView")]);
+    assert_eq!(view, [format!("{name}::model java . . a/LoginView#")]);
     assert!(layer_rows(&r).iter().any(|(id, ..)| id == "view"));
     assert_eq!(r.matrix.stats, a.matrix.stats);
     let _ = std::fs::remove_dir_all(&first);

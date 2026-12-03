@@ -10,7 +10,12 @@ structure-ir = { path = "../ir" }
 structure-classify = { path = "../classify" }
 model-core.workspace = true
 model-analysis.workspace = true
+model-treesitter.workspace = true
+model-lang-java.workspace = true
+model-lang-typescript.workspace = true
+model-lang-pharo.workspace = true
 serde.workspace = true
+anyhow.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

@@ -56,29 +56,42 @@ fn golden(name: &str) -> Option<toml::Value> {
     Some(toml::from_str(&text).expect("parse golden"))
 }
 
+/// Model key of a golden class: a Java FQN (`a.b.C`, nested with `.`, key
+/// `a/b/C#`) or a TypeScript `path#Class` (key `path/Class#`; the file name is
+/// backquoted in the key, which is ignored here).
+fn key_of(a: &Analysis, name: &str) -> Option<String> {
+    let want = match name.split_once('#') {
+        Some((path, class)) => format!("{path}/{class}#"),
+        None => format!("{}#", name.replace('.', "/")),
+    };
+    a.classification
+        .placements
+        .keys()
+        .find(|k| k.replace('`', "").ends_with(&want))
+        .cloned()
+}
+
+fn placement<'a>(a: &'a Analysis, name: &str) -> Option<&'a structure_core::model::Placement> {
+    a.classification.placements.get(&key_of(a, name)?)
+}
+
 fn check(name: &str, fixture_dir: &str) {
     let Some(root) = fixture(fixture_dir) else {
         return;
     };
-    check_with(name, &root, &offline(), true);
+    check_with(name, &root, &offline());
 }
 
-fn check_with(name: &str, root: &Path, opts: &Options, expect_scip: bool) {
+fn check_with(name: &str, root: &Path, opts: &Options) {
     let t = Instant::now();
     let a: Analysis = pipeline::analyze(root, opts, &|_| {}).expect("analyze");
     let total = t.elapsed();
     eprintln!(
-        "{name}: analyze {total:?}; {} symbols, {} edges, link {:?}, warnings {:?}",
+        "{name}: analyze {total:?}; {} symbols, {} edges, warnings {:?}",
         a.graph.symbols.len(),
         a.graph.edges.len(),
-        a.link_stats,
         a.warnings
     );
-    if expect_scip {
-        assert!(a.link_stats.is_some(), "{name}: index.scip was not linked");
-    } else {
-        assert!(a.link_stats.is_none(), "{name}: unexpected SCIP link");
-    }
     assert!(total.as_secs() < 10, "{name}: analysis too slow: {total:?}");
     check_lenses(name, &a);
 
@@ -93,7 +106,7 @@ fn check_with(name: &str, root: &Path, opts: &Options, expect_scip: bool) {
     let (mut layer_ok, mut domain_ok, mut n) = (0usize, 0usize, 0usize);
     for c in &classes {
         let get = |k: &str| c.get(k).and_then(|v| v.as_str()).unwrap_or("");
-        let Some(p) = a.classification.placements.get(get("name")) else {
+        let Some(p) = placement(&a, get("name")) else {
             eprintln!("  golden class not found: {}", get("name"));
             n += 1;
             continue;
@@ -153,8 +166,11 @@ fn check_with(name: &str, root: &Path, opts: &Options, expect_scip: bool) {
             })
             .unwrap_or_default();
         for w in chain.windows(2) {
+            let (Some(from), Some(to)) = (key_of(&a, &w[0]), key_of(&a, &w[1])) else {
+                panic!("{name}: chain class not classified: {} -> {}", w[0], w[1]);
+            };
             assert!(
-                edges.contains_key(&(w[0].clone(), w[1].clone())),
+                edges.contains_key(&(from.clone(), to.clone())),
                 "{name}: missing class edge {} -> {}",
                 w[0],
                 w[1]
@@ -222,7 +238,7 @@ fn e2e_realworld_java_tree_sitter() {
         use_scip: false,
         ..offline()
     };
-    check_with("realworld-java", &root, &opts, false);
+    check_with("realworld-java", &root, &opts);
 
     // Stricter checks, tree-sitter only: every golden class is present, anchors are exact.
     let a = pipeline::analyze(&root, &opts, &|_| {}).expect("analyze");
@@ -238,7 +254,7 @@ fn e2e_realworld_java_tree_sitter() {
     for c in &classes {
         let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("");
         assert!(
-            a.classification.placements.contains_key(name),
+            placement(&a, name).is_some(),
             "golden class missing from placements: {name}"
         );
     }
@@ -251,7 +267,7 @@ fn e2e_realworld_java_tree_sitter() {
         ),
         ("io.spring.api.security.WebSecurityConfig", "util"),
     ] {
-        let p = a.classification.placements.get(name);
+        let p = placement(&a, name);
         assert_eq!(p.map(|p| p.layer.as_str()), Some(layer), "{name}");
     }
     assert!(
@@ -324,8 +340,8 @@ fn e2e_jpetstore_impact() {
             .find(|s| s.id.ends_with(suffix))
             .map(|s| s.distance)
     };
-    assert_eq!(dist("service.AccountService"), Some(1));
-    assert_eq!(dist("controllers.AccountController"), Some(2));
+    assert_eq!(dist("service/AccountService#"), Some(1));
+    assert_eq!(dist("controllers/AccountController#"), Some(2));
     let _ = std::fs::remove_dir_all(&tmp);
 }
 

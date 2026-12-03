@@ -5,8 +5,8 @@
 //! one language is one unit named after its base name (its directory name, or
 //! the name given to [`units_named`], e.g. the analysed project's for a commit
 //! snapshot), a root holding several is one unit per language named
-//! `<base> (<language>)` (e.g. `app (java)`, `app (typescript)`), each with its own indexer and SCIP index file
-//! (`index.<language>.scip`), its sources, and its language's default rules
+//! `<base> (<language>)` (e.g. `app (java)`, `app (typescript)`), each built as its own
+//! model from its sources, and its language's default rules
 //! plus the root's project rules. Each unit runs the single-unit pipeline;
 //! with at least two units the results are merged: symbol ids become
 //! `<project>::<id>`, files `<project>/<file>` and domains `<project>/<domain>`,
@@ -112,8 +112,6 @@ pub(super) struct Unit {
     /// or the one given to [`units_named`]; deduplicated across roots),
     /// followed by ` (<language>)` when the root holds several languages.
     pub name: String,
-    /// SCIP index file name in `root` ([`crate::lang::index_file`]).
-    pub index: String,
 }
 
 /// The analysis units of detectable `roots`, in root order then in language
@@ -129,7 +127,7 @@ pub(super) fn units_named(
     roots: &[PathBuf],
     base_name: impl Fn(&Path) -> String,
 ) -> anyhow::Result<Vec<Unit>> {
-    let mut raw: Vec<(PathBuf, Language, String, String)> = vec![];
+    let mut raw: Vec<(PathBuf, Language, String)> = vec![];
     for root in roots {
         let langs = super::detect_languages(root)?;
         let shared = langs.len() > 1;
@@ -140,23 +138,17 @@ pub(super) fn units_named(
             } else {
                 base.clone()
             };
-            raw.push((
-                root.clone(),
-                lang,
-                name,
-                crate::lang::index_file(lang, shared),
-            ));
+            raw.push((root.clone(), lang, name));
         }
     }
-    let names = dedup_names(raw.iter().map(|(_, _, n, _)| n.clone()));
+    let names = dedup_names(raw.iter().map(|(_, _, n)| n.clone()));
     Ok(raw
         .into_iter()
         .zip(names)
-        .map(|((root, language, _, index), name)| Unit {
+        .map(|((root, language, _), name)| Unit {
             root,
             language,
             name,
-            index,
         })
         .collect())
 }
@@ -222,7 +214,6 @@ fn merge(units: &[Unit], parts: Vec<Analysis>) -> Analysis {
     let mut warnings: Vec<String> = vec![];
     let mut metrics = crate::metrics::Metrics::default();
     // The first root's link stats only (not summed, not a later root's).
-    let link_stats = parts[0].link_stats;
     let mut elapsed = 0;
     let layers = merge_layers(parts.iter().map(|a| &a.layers));
 
@@ -257,7 +248,6 @@ fn merge(units: &[Unit], parts: Vec<Analysis>) -> Analysis {
         roots,
         classification,
         matrix,
-        link_stats,
         remote_links,
         metrics,
         warnings,
@@ -359,23 +349,19 @@ mod tests {
         // A directory literally named like a unit gets a suffix.
         touch(&d, "both (java)/tsconfig.json");
         let roots = [d.join("both"), d.join("java"), d.join("both (java)")];
-        let got: Vec<(String, Language, String)> = units(&roots)
+        let got: Vec<(String, Language)> = units(&roots)
             .unwrap()
             .into_iter()
-            .map(|u| (u.name, u.language, u.index))
+            .map(|u| (u.name, u.language))
             .collect();
-        let unit = |n: &str, l, i: &str| (n.to_string(), l, i.to_string());
+        let unit = |n: &str, l| (n.to_string(), l);
         assert_eq!(
             got,
             [
-                unit("both (java)", Language::Java, "index.java.scip"),
-                unit(
-                    "both (typescript)",
-                    Language::TypeScript,
-                    "index.typescript.scip"
-                ),
-                unit("java", Language::Java, "index.scip"),
-                unit("both (java)-2", Language::TypeScript, "index.scip"),
+                unit("both (java)", Language::Java),
+                unit("both (typescript)", Language::TypeScript),
+                unit("java", Language::Java),
+                unit("both (java)-2", Language::TypeScript),
             ]
         );
     }

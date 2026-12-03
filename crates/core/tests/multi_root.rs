@@ -91,14 +91,17 @@ fn http_calls_link_to_backend_handlers() {
         })
     };
     assert!(has(
-        "UserService.getCurrentUser",
-        "CurrentUserApi#currentUser(2)"
+        "UserService#getCurrentUser().",
+        "CurrentUserApi#currentUser()."
     ));
     assert!(has(
-        "CommentsService.delete",
-        "CommentsApi#deleteComment(3)"
+        "CommentsService#delete().",
+        "CommentsApi#deleteComment()."
     ));
-    assert!(has("ArticlesService.get", "ArticleApi#article(2)"), "{s:?}");
+    assert!(
+        has("ArticlesService#get().", "ArticleApi#article()."),
+        "{s:?}"
+    );
     assert!(
         a.matrix.http_edges.iter().any(|g| {
             let from = &a.matrix.cells[g.from].id;

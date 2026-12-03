@@ -911,21 +911,16 @@ version = "0.3.5"
 dependencies = [
  "anyhow",
  "ignore",
+ "libc",
  "model-core",
- "model-link",
- "model-scip",
- "protobuf",
- "scip",
+ "model-factory",
  "serde_json",
  "structure-classify",
  "structure-git",
  "structure-highlight",
  "structure-ir",
  "structure-lang",
- "structure-lang-java",
- "structure-lang-pharo",
- "structure-lang-ts",
- "structure-scip",
+ "structure-model",
  "toml",
 ]
 
@@ -961,70 +956,28 @@ name = "structure-lang"
 version = "0.3.5"
 dependencies = [
  "anyhow",
+ "model-lang-pharo",
  "structure-ir",
- "structure-lang-java",
- "structure-lang-pharo",
- "structure-lang-ts",
-]
-
-[[package]]
-name = "structure-lang-java"
-version = "0.3.5"
-dependencies = [
- "anyhow",
- "ignore",
- "rayon",
- "structure-ir",
- "tree-sitter",
- "tree-sitter-java",
-]
-
-[[package]]
-name = "structure-lang-pharo"
-version = "0.3.5"
-dependencies = [
- "anyhow",
- "ignore",
- "structure-ir",
-]
-
-[[package]]
-name = "structure-lang-ts"
-version = "0.3.5"
-dependencies = [
- "anyhow",
- "ignore",
- "rayon",
- "structure-ir",
- "tree-sitter",
- "tree-sitter-typescript",
 ]
 
 [[package]]
 name = "structure-model"
 version = "0.3.5"
 dependencies = [
+ "anyhow",
  "criterion",
  "model-analysis",
  "model-core",
  "model-factory",
+ "model-lang-java",
+ "model-lang-pharo",
+ "model-lang-typescript",
+ "model-treesitter",
  "serde",
  "structure-classify",
  "structure-ir",
  "thiserror 2.0.21",
  "toml",
-]
-
-[[package]]
-name = "structure-scip"
-version = "0.3.5"
-dependencies = [
- "anyhow",
- "libc",
- "protobuf",
- "rayon",
- "scip",
- "structure-ir",
 ]
 
 [[package]]
@@ -1038,6 +991,7 @@ dependencies = [
  "structure-git",
  "structure-ir",
  "structure-lang",
+ "structure-model",
  "wasm-bindgen",
 ]
 

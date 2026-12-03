@@ -9,22 +9,17 @@ name = "structure_core"
 
 [dependencies]
 structure-ir = { path = "../ir" }
-structure-lang-java = { path = "../lang-java" }
-structure-lang-ts = { path = "../lang-ts" }
-structure-lang-pharo = { path = "../lang-pharo" }
 structure-lang = { path = "../lang" }
-structure-scip = { path = "../scip" }
+structure-model = { path = "../model" }
+model-factory.workspace = true
 structure-classify = { path = "../classify" }
 structure-git = { path = "../git" }
 structure-highlight = { path = "../highlight" }
 anyhow.workspace = true
 ignore.workspace = true
+libc.workspace = true
 model-core.workspace = true
-model-scip.workspace = true
-model-link.workspace = true
 
 [dev-dependencies]
 toml.workspace = true
 serde_json.workspace = true
-protobuf.workspace = true
-scip.workspace = true

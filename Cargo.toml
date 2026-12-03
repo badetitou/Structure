@@ -2,11 +2,7 @@
 resolver = "3"
 members = [
     "crates/ir",
-    "crates/lang-java",
-    "crates/lang-ts",
-    "crates/lang-pharo",
     "crates/lang",
-    "crates/scip",
     "crates/classify",
     "crates/highlight",
     "crates/git",
@@ -28,19 +24,17 @@ serde_json = "1"
 anyhow = "1"
 toml = "1"
 clap = { version = "4", features = ["derive"] }
-scip = "0.10"
-protobuf = "3"
-tree-sitter = "0.27"
-tree-sitter-java = "0.23.5"
-tree-sitter-typescript = "0.23"
 rayon = "1"
 libc = "0.2"
 ignore = "0.4"
 wasm-bindgen = "0.2"
 ts-rs = "12"
 model-core = "0.11.0"
-model-scip = "0.11.0"
-model-link = "0.11.0"
+model-factory = "0.11.0"
 model-analysis = "0.11.0"
 thiserror = "2"
 criterion = "0.8"
+model-treesitter = "0.11.0"
+model-lang-java = "0.11.0"
+model-lang-typescript = "0.11.0"
+model-lang-pharo = "0.11.0"

@@ -22,8 +22,12 @@
 
 mod adapter;
 mod api;
+mod build;
 mod error;
 mod rules;
+
+pub use adapter::{graph as to_graph, graph_with as to_graph_with};
+pub use build::model_from_sources;
 
 pub use api::{
     GraphOptions, ImpactedCell, ImpactedSymbol, ModelImpact, ViewEdge, ViewGraph, ViewNode,

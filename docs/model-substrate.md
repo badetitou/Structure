@@ -141,15 +141,27 @@ Model itself is **not** touched from this repository.
 
 ## 7. Work breakdown
 
-Status of the first PR (issues #115–#126): done — #115 (`--version`), #116
+Status of the PR (issues #115–#126): done — #115 (`--version`), #116
 (crate, errors, wire re-exports), #117 (`parse_rules`, `builtin_rules`), #118
 (adapter; classify on a Model), #119 (matrix membership and kind edges), #120
-(graph view), #121 (benchmark, about 5 ms), #122 (impact via `model-analysis`,
-new path only), #125 part (`analyze --members`; wasm not moved). Not done:
-#123 and #124 (the pipeline still uses Structure's frontends and linkers;
-`model-factory` builds the Model, but the SCIP and cache pipeline and the
-HTTP/RPC linkers still have to move to it), the wasm part of #125, #126 (no
-tag). `crates/highlight` still serves the app's impact path.
+(graph view), #121 (benchmark, about 5 ms), #123 (the linkers read the Model's
+ports; GWT RPC matches services and methods by qualified and method name, as
+GWT forbids overloaded remote methods), #124 (`structure-lang-java`,
+`structure-lang-ts`, `structure-lang-pharo` and `structure-scip` are removed;
+`structure-lang` is the detection-only registry; the pipeline builds each unit
+with `model-factory`), #125 (`analyze --members`; wasm analyses in-memory
+Models). Partly: #122 — `structure-model::impact` propagates with
+`model-analysis`, but the app's impact path still propagates on the Graph
+(`structure-highlight`); moving it needs the Model kept with each cached
+analysis. Not done: #126 (no tag: a `v*` tag builds the extension and
+publishes a release).
+
+Known gaps, found by the golden tests: TypeScript constructor parameter types
+and property types are not recorded by Model, so `uses` (`HttpClient` is taken
+from `http.calls`; `BehaviorSubject` in fields is not seen) misses two Angular
+services of the realworld golden (layer accuracy 32/34). Symbol ids are Model
+keys, so the impact and graph ids changed for tree-sitter analyses. The Pharo
+path (packages from the nearest namespace) has no golden test yet.
 
 Parity, measured on model 0.11.0: a Model from `model-factory` (tree-sitter
 only) classified with the Java rules matches both golden oracles on every

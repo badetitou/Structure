@@ -1294,7 +1294,11 @@ mod tests {
         assert_eq!(snames, names, "named after the project, not the commit");
         assert_eq!(cell_ids(sm), cell_ids(&m), "same cells as the working tree");
         assert!(!sm.project.contains(&c1[..7]), "{}", sm.project);
-        assert_eq!(i.changed_symbols, [format!("{name} (java)::B")], "{i:?}");
+        assert_eq!(
+            i.changed_symbols,
+            [format!("{name} (java)::model java . . B#")],
+            "{i:?}"
+        );
         assert!(
             i.changed_cells.iter().all(|c| cell_ids(&m).contains(c)),
             "{i:?}"
@@ -1320,12 +1324,20 @@ mod tests {
         // Working tree (c1) against c0: B was added.
         let i = s.impact(&path, Some(&c0), None, &|_| {}).unwrap();
         assert_eq!(i.changed_files, ["backend/src/A.java"]);
-        assert_eq!(i.changed_symbols, ["com.acme.billing.B"], "{i:?}");
+        assert_eq!(
+            i.changed_symbols,
+            ["model java . . com/acme/billing/B#"],
+            "{i:?}"
+        );
         assert_eq!(i.changed_cells, ["unknown:billing"], "{i:?}");
         // The commit path expands the root as well.
         let i = s.impact(&path, Some(&c0), Some(&c1), &|_| {}).unwrap();
         assert_eq!(i.changed_files, ["backend/src/A.java"]);
-        assert_eq!(i.changed_symbols, ["com.acme.billing.B"], "{i:?}");
+        assert_eq!(
+            i.changed_symbols,
+            ["model java . . com/acme/billing/B#"],
+            "{i:?}"
+        );
         assert_eq!(i.changed_cells, ["unknown:billing"], "{i:?}");
         let _ = std::fs::remove_dir_all(&repo);
     }
@@ -1475,7 +1487,7 @@ mod tests {
         })
         .unwrap();
         let steps = steps.lock().unwrap();
-        assert!(steps.iter().any(|st| st == "parsing"), "{steps:?}");
+        assert!(steps.iter().any(|st| st == "building model"), "{steps:?}");
         let _ = std::fs::remove_dir_all(&repo);
     }
 

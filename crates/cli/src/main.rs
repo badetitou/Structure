@@ -88,10 +88,6 @@ fn run_analysis(
     for p in &m.projects {
         eprintln!("project {}: {:?} ({})", p.name, p.language, p.root);
     }
-    match &analysis.link_stats {
-        Some(s) => eprintln!("link: {s:?}"),
-        None => eprintln!("link: none (tree-sitter only)"),
-    }
     for line in analysis.remote_links.iter().flat_map(|r| r.stats.summary()) {
         eprintln!("{line}");
     }

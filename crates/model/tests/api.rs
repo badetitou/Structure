@@ -201,3 +201,33 @@ fn impact_walks_callers_and_projects_onto_cells() {
         .unwrap();
     assert_eq!(svc.distance, 1);
 }
+
+#[test]
+fn in_memory_java_sources_give_the_classifier_its_graph() {
+    let files = vec![
+        (
+            "src/com/acme/order/OrderService.java".to_string(),
+            "package com.acme.order;\n@Service\npublic class OrderService {\n  private OrderRepository repo;\n  public void place() { repo.save(); }\n}\n".to_string(),
+        ),
+        (
+            "src/com/acme/order/OrderRepository.java".to_string(),
+            "package com.acme.order;\npublic interface OrderRepository {\n  void save();\n}\n".to_string(),
+        ),
+    ];
+    let model = structure_model::model_from_sources(Language::Java, &files).unwrap();
+    let graph = structure_model::to_graph(&model).unwrap();
+    assert!(graph.symbols.iter().any(|s| s.name == "OrderService"));
+    let rules = builtin_rules(Language::Java).unwrap();
+    let cls = classify(&model, &rules, Lens::LayerDomain).unwrap();
+    let svc = cls
+        .placements
+        .iter()
+        .find(|(k, _)| k.ends_with("OrderService#"))
+        .map(|(_, p)| p.layer.as_str());
+    assert_eq!(
+        svc,
+        Some("business"),
+        "{:?}",
+        cls.placements.keys().collect::<Vec<_>>()
+    );
+}

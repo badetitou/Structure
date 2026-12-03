@@ -63,7 +63,6 @@ pub fn reclassify(a: &Analysis) -> anyhow::Result<Analysis> {
         roots: a.roots.clone(),
         classification,
         matrix: m,
-        link_stats: a.link_stats,
         remote_links: a.remote_links.clone(),
         metrics: a.metrics.clone(),
         warnings: a.warnings.clone(),

@@ -96,8 +96,15 @@ fn analyze_language(
     project: &str,
     files: &[(String, String)],
 ) -> anyhow::Result<Part> {
-    let mut warnings = Vec::new();
-    let graph = lang.parse_sources(project, files, &mut warnings)?.graph;
+    let warnings = Vec::new();
+    let model = structure_model::model_from_sources(lang.language(), files)
+        .with_context(|| format!("parsing {project}"))?;
+    let texts: std::collections::HashMap<&str, &str> = files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    let graph =
+        structure_model::to_graph_with(&model, &|file| texts.get(file).map(|t| (*t).to_string()))?;
     let (toml, name) = lang.default_rules();
     let rules = RuleSet::from_embedded(toml, name).context("loading default rules")?;
     let classification = classify(&graph, &rules, lang.module_separator());
@@ -235,6 +242,18 @@ mod tests {
         matrix::cell_of(&a.graph, &a.classification, id).expect("cell")
     }
 
+    /// The cell of the symbol whose Model key ends with `suffix` (`p/Svc#`).
+    fn cell_named(a: &Analysis, suffix: &str) -> String {
+        let id = a
+            .graph
+            .symbols
+            .iter()
+            .map(|s| s.id.as_str())
+            .find(|id| id.ends_with(suffix))
+            .expect("symbol");
+        cell_of(a, id)
+    }
+
     #[test]
     fn java_changed_and_impacted() {
         let files = vec![
@@ -255,8 +274,8 @@ mod tests {
             "h",
         )
         .unwrap();
-        let svc = cell_of(&a, "p.Svc");
-        let ctl = cell_of(&a, "p.Ctl");
+        let svc = cell_named(&a, "p/Svc#");
+        let ctl = cell_named(&a, "p/Ctl#");
         assert_ne!(svc, ctl);
         assert!(a.impact.changed_cells.contains(&svc));
         assert!(a.impact.impacted_cells.iter().any(|c| c.id == ctl));
@@ -312,13 +331,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(a.graph.language, structure_ir::ir::Language::Pharo);
-        let item = cell_of(&a, "DmItem");
+        let item = cell_named(&a, "DmItem#");
         assert!(a.impact.changed_cells.contains(&item));
         assert!(
             a.impact
                 .impacted_cells
                 .iter()
-                .any(|c| c.id == cell_of(&a, "DmPresenter"))
+                .any(|c| c.id == cell_named(&a, "DmPresenter#"))
         );
     }
 
@@ -395,7 +414,12 @@ mod tests {
                 ("demo (typescript)", Language::TypeScript)
             ]
         );
-        assert!(a.graph.symbols.iter().any(|s| s.id == "demo (java)::p.Svc"));
+        assert!(
+            a.graph
+                .symbols
+                .iter()
+                .any(|s| s.id == "demo (java)::model java . . p/Svc#")
+        );
         assert!(
             a.graph
                 .symbols
@@ -413,7 +437,7 @@ mod tests {
         assert!(changed.contains("demo (typescript)/"), "{changed}");
         assert_eq!(a.impact.changed_cells, [changed]);
         assert!(!a.impact.impacted_cells.is_empty());
-        let java_cell = cell_of(&a, "demo (java)::p.Svc");
+        let java_cell = cell_of(&a, "demo (java)::model java . . p/Svc#");
         assert!(!a.impact.impacted_cells.iter().any(|c| c.id == java_cell));
         assert!(m.cells.iter().any(|c| c.id == java_cell));
     }

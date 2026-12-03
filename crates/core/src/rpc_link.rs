@@ -90,6 +90,27 @@ struct Index<'g> {
     subs: HashMap<&'g str, Vec<&'g str>>,
     /// type -> its direct supertypes
     supers: HashMap<&'g str, Vec<&'g str>>,
+    /// Interface id by qualified name (`pkg.Outer.Name`).
+    interfaces_by_name: HashMap<String, &'g str>,
+    /// owner type id -> method name -> method id.
+    methods: HashMap<&'g str, HashMap<&'g str, &'g str>>,
+}
+
+/// Qualified name of a type: its owner's qualified name, else its package
+/// (Java) and its simple name.
+fn qualified(by_id: &HashMap<&str, &Symbol>, s: &Symbol, depth: u8) -> String {
+    let owner = s
+        .container
+        .as_deref()
+        .and_then(|c| by_id.get(c))
+        .filter(|_| depth < 8);
+    if let Some(owner) = owner {
+        return format!("{}.{}", qualified(by_id, owner, depth + 1), s.name);
+    }
+    match s.package.as_deref() {
+        Some(p) if !p.is_empty() => format!("{p}.{}", s.name),
+        _ => s.name.clone(),
+    }
 }
 
 impl<'g> Index<'g> {
@@ -102,10 +123,35 @@ impl<'g> Index<'g> {
                 supers.entry(&e.from).or_default().push(&e.to);
             }
         }
+        let by_id: HashMap<&str, &Symbol> =
+            graph.symbols.iter().map(|s| (s.id.as_str(), s)).collect();
+        let mut interfaces_by_name = HashMap::new();
+        let mut methods: HashMap<&str, HashMap<&str, &str>> = HashMap::new();
+        for s in &graph.symbols {
+            match s.kind {
+                SymbolKind::Interface => {
+                    interfaces_by_name
+                        .entry(qualified(&by_id, s, 0))
+                        .or_insert(s.id.as_str());
+                }
+                SymbolKind::Method | SymbolKind::Function => {
+                    if let Some(owner) = s.container.as_deref() {
+                        methods
+                            .entry(owner)
+                            .or_default()
+                            .entry(s.name.as_str())
+                            .or_insert(s.id.as_str());
+                    }
+                }
+                _ => {}
+            }
+        }
         Index {
-            by_id: graph.symbols.iter().map(|s| (s.id.as_str(), s)).collect(),
+            by_id,
             subs,
             supers,
+            interfaces_by_name,
+            methods,
         }
     }
 
@@ -113,6 +159,9 @@ impl<'g> Index<'g> {
     /// merged graph (`<project>::<id>`), or any interface of that simple name.
     fn interfaces(&self, graph: &'g Graph, service: &str) -> Vec<&'g str> {
         if let Some((id, _)) = self.by_id.get_key_value(service) {
+            return vec![*id];
+        }
+        if let Some(id) = self.interfaces_by_name.get(service) {
             return vec![*id];
         }
         let suffix = format!("::{service}");
@@ -196,9 +245,11 @@ impl<'g> Index<'g> {
         out
     }
 
-    /// `class#method(arity)` declared by the class or inherited from a
-    /// superclass (interface declarations do not count).
-    fn find_method(&self, class: &'g str, method: &str, arity: u32) -> Option<&'g str> {
+    /// The method `method` declared by the class or inherited from a
+    /// superclass (interface declarations do not count). Matched by name:
+    /// GWT services do not overload remote methods, and Model keys carry no
+    /// parameter list to tell overloads apart.
+    fn find_method(&self, class: &'g str, method: &str) -> Option<&'g str> {
         let mut seen: HashSet<&str> = HashSet::new();
         let mut todo: Vec<&str> = vec![class];
         while let Some(c) = todo.pop() {
@@ -212,9 +263,8 @@ impl<'g> Index<'g> {
             {
                 continue;
             }
-            let id = format!("{c}#{method}({arity})");
-            if let Some((k, _)) = self.by_id.get_key_value(id.as_str()) {
-                return Some(k);
+            if let Some(id) = self.methods.get(c).and_then(|m| m.get(method)) {
+                return Some(*id);
             }
             todo.extend(self.supers.get(c).into_iter().flatten());
         }
@@ -257,12 +307,7 @@ pub fn link_rpc(graph: &Graph) -> (Vec<Edge>, RpcLinkStats) {
             stats.calls += 1;
             let mut targets: BTreeSet<&str> = BTreeSet::new();
             for c in impls.iter() {
-                let t = call
-                    .arity
-                    .checked_sub(1)
-                    .and_then(|a| idx.find_method(c, &call.method, a))
-                    .or_else(|| idx.find_method(c, &call.method, call.arity));
-                targets.extend(t);
+                targets.extend(idx.find_method(c, &call.method));
             }
             if targets.is_empty() {
                 if *found || !impls.is_empty() {
@@ -306,7 +351,14 @@ mod tests {
         Symbol {
             id: id.into(),
             kind,
-            name: id.rsplit(['.', '$', '#', ':']).next().unwrap_or(id).into(),
+            name: id
+                .rsplit(['.', '$', '#', ':'])
+                .next()
+                .unwrap_or(id)
+                .split('(')
+                .next()
+                .unwrap_or(id)
+                .into(),
             container: container.map(Into::into),
             file: "f".into(),
             range: r,
