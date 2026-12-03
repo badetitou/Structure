@@ -18,7 +18,7 @@
   import { FORCE_LINK_LIMIT, type ForceRequest, type ForceResult } from "../../graphforce";
   import { GRAPH_STYLES, graphColours, graphDragPins, graphSelectedLeaves, updateGraph } from "../../graphcytoscape";
   import {
-    graphBounds, graphBudgetDepth, graphCollapseTarget, graphDefaultExpanded, graphFrame, graphInitialExpanded,
+    graphBounds, graphBudgetDepth, graphCollapseAll, graphCollapseTargets, graphDefaultExpanded, graphExpandTargets, graphFrame, graphInitialExpanded,
     graphLayout, graphLevel, graphReachAnchor,
     graphSeed, graphSelection, positionGraph, type GraphNode, type GraphPoint,
   } from "../../graphlayout";
@@ -100,7 +100,6 @@
     ? { id: reachAnchor, fwd: reach(reachAnchor, adj, "forward"), bwd: reach(reachAnchor, adj, "backward") } : null);
   const focused = $derived(frame.nodes.find((n) => n.id === hover));
   const actionNode = $derived(frame.nodes.find((n) => n.id === focusedId) ?? focused);
-  const collapseTarget = $derived(graphCollapseTarget(actionNode, expanded));
   const symbols = $derived(new Map((raw?.symbols ?? []).map((s) => [s.id, s])));
   const hoveredSymbol = $derived(focused?.cell ? symbols.get(focused.cell.id) : undefined);
   const focusedTitle = $derived(hoveredSymbol
@@ -131,6 +130,13 @@
     edges: matrix.edges, httpEdges: matrix.httpEdges, rpcEdges: matrix.rpcEdges,
     cellMap: new Map(matrix.cells.map((c) => [c.id, c.id])),
   });
+  /** Classes to collapse: those of every selected entity, else the one under the cursor or focus. */
+  const collapseTargets = $derived(graphCollapseTargets(
+    selected.size ? [...selected].map((id) => level.nodes.get(id)) : [actionNode], expanded));
+  /** Groups to open: the collapsed groups of the selection, else the one under the cursor or focus. */
+  const expandTargets = $derived(graphExpandTargets(
+    selected.size ? [...selected].map((id) => level.nodes.get(id)) : [actionNode], expanded));
+  const everyClassCollapsed = $derived(graphCollapseAll(layout, expanded).size === expanded.size);
   const pinCount = $derived(pinned?.layout === layout ? pinned.points.size : 0);
   const bandHeight = $derived(lens.display.graphRowHeight);
   const shownHeight = $derived(previewHeight ?? bandHeight);
@@ -333,17 +339,25 @@
     actions.selectCell(cell ? { ...cell, label: cell.domain, members: [cell.id] } : null);
     nodeSelection = { layout, ids, shared: selection.selected };
   }
-  function expandGroup(node: GraphNode | undefined) {
-    if (!node || node.cell || expanded.has(node.id)) return;
-    expansion = { layout, ids: new Set(expanded).add(node.id) };
-    hover = focusedId = node.children[0]?.id ?? null;
+  function expandGroups(targets: ReadonlySet<string> = expandTargets) {
+    if (!targets.size) return;
+    expansion = { layout, ids: new Set([...expanded, ...targets]) };
+    const first = level.nodes.get(targets.values().next().value ?? "");
+    hover = focusedId = first?.children[0]?.id ?? null;
   }
-  function collapseGroup() {
-    if (!collapseTarget) return;
+  function expandGroup(node: GraphNode | undefined) {
+    expandGroups(graphExpandTargets([node], expanded));
+  }
+  function collapseGroup(targets: ReadonlySet<string> = collapseTargets) {
+    if (!targets.size) return;
     const ids = new Set(expanded);
-    ids.delete(collapseTarget);
+    for (const id of targets) ids.delete(id);
     expansion = { layout, ids };
-    hover = focusedId = collapseTarget;
+    hover = focusedId = targets.values().next().value ?? null;
+  }
+  function collapseEveryClass() {
+    expansion = { layout, ids: graphCollapseAll(layout, expanded) };
+    hover = focusedId = null;
   }
   function toggleColourPin(node: GraphNode | undefined) {
     if (!node?.cell) return;
@@ -406,6 +420,12 @@
       const node = level.nodes.get(event.target.id());
       if (node?.cell) toggleColourPin(node);
       else expandGroup(node);
+    });
+    // Right-click collapses the class of the entity, or of every selected entity when it is one of them.
+    cy.on("cxttap", "node", (event) => {
+      const id: string = event.target.id();
+      const nodes = selected.has(id) ? [...selected].map((i) => level.nodes.get(i)) : [level.nodes.get(id)];
+      collapseGroup(graphCollapseTargets(nodes, expanded));
     });
     cy.on("viewport", () => {
       if (syncing) return;
@@ -553,7 +573,7 @@
       hover = focusedId = frame.nodes[(at + direction + frame.nodes.length) % frame.nodes.length]?.id ?? null;
     } else if (event.key === "Enter") activate(actionNode, event.shiftKey);
     else if (event.key === "p") toggleColourPin(actionNode);
-    else if (event.key === " ") expandGroup(actionNode);
+    else if (event.key === " ") expandGroups();
     else if (event.key === "Backspace") collapseGroup();
     else if (event.key === "+" || event.key === "=") zoomIn();
     else if (event.key === "-") zoomOut();
@@ -620,10 +640,14 @@
     </label>
     <Button size="sm" variant="outline" class="h-6 px-2 text-xs" onclick={resetLayout}>Reset layout</Button>
     <Button size="sm" variant="outline" class="h-6 px-2 text-xs"
-      disabled={!actionNode || !!actionNode.cell || expanded.has(actionNode?.id ?? "")}
-      onclick={() => expandGroup(actionNode)}>Expand</Button>
+      title="Show the members of the selected groups (or of the focused one). Double-click or Space does the same."
+      disabled={!expandTargets.size} onclick={() => expandGroups()}>Expand{expandTargets.size > 1 ? ` ${expandTargets.size} groups` : ""}</Button>
     <Button size="sm" variant="outline" class="h-6 px-2 text-xs"
-      disabled={!collapseTarget} onclick={collapseGroup}>Collapse class</Button>
+      title="Collapse the classes of the selected entities (or of the focused one). Right-click an entity does the same."
+      disabled={!collapseTargets.size} onclick={() => collapseGroup()}>Collapse{collapseTargets.size > 1 ? ` ${collapseTargets.size} classes` : " class"}</Button>
+    <Button size="sm" variant="outline" class="h-6 px-2 text-xs"
+      title="Collapse every class"
+      disabled={everyClassCollapsed} onclick={collapseEveryClass}>Collapse all</Button>
     <Toggle
       variant="outline"
       size="sm"
@@ -690,6 +714,7 @@
         multiImpact?.hits.get(focused.id)) : "Drag nodes to pin; drag background to pan; scroll to zoom"}
       onpointerleave={() => { hover = null; }}
       onkeydown={keydown}
+      oncontextmenu={(e) => e.preventDefault()}
     ></div>
     {#if layered && ranks.layers.length > 1}
       {#each ranks.layers.slice(0, -1) as layer (layer.id)}
@@ -730,7 +755,7 @@
       <div>Drag node to pin · drag background to pan · scroll to zoom</div>
       <div>Shift-click to toggle · Shift-drag to box-select · drag selected nodes to move them</div>
       {#if chosen?.size}<div role="status">{chosen.size} {raw ? "symbol" : "cell"}{chosen.size === 1 ? "" : "s"} selected · Escape clears selection</div>{/if}
-      <div>Classes start collapsed. Double-click or press Space to show their methods and fields; Backspace collapses the class again</div>
+      <div>Classes start collapsed. Double-click, press Space or use "Expand" to show the methods and fields of every selected class; Backspace, right-click or "Collapse" folds the class of every selected entity again</div>
       <div>Double-click a symbol to {pinnedColourCell !== null ? "change or release colour pin" : "pin reach colours"}</div>
       <div>{impactOnly ? "Colour: changed symbols / impact distance (1-5+)" : "Colour: matrix cell · existing category palette"}</div>
       <div>Layout: {GRAVITY_MODES.find((m) => m.id === layoutMode)?.label} · {applicationCount} application{applicationCount === 1 ? "" : "s"}</div>
@@ -756,7 +781,7 @@
     {/if}
     <p id={helpId} class="sr-only">
       Arrow keys browse visible nodes; Enter selects a symbol and its matrix cell. Space expands a class to show its members.
-      Backspace collapses the class containing the selected member; the toolbar provides Expand and Collapse class controls.
+      Backspace collapses the classes containing the selected members; right-click on an entity does the same for it, or for the whole selection when it is part of it. The toolbar provides Expand, Collapse and Collapse all controls.
       Shift-click or Shift-Enter toggles nodes in a group selection. Drag a selected node to move the group.
       Shift-drag the background to draw a selection rectangle and add enclosed visible nodes.
       Double-click a class to show its members. Double-click a symbol or press P to pin its reach colours; repeat to unpin.

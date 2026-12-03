@@ -275,6 +275,40 @@ export function graphCollapseTarget(node: GraphNode | undefined, expanded: Reado
   return null;
 }
 
+/** The classes to collapse so that none of `nodes` (e.g. a whole selection) shows its members any more. */
+export function graphCollapseTargets(
+  nodes: Iterable<GraphNode | undefined>, expanded: ReadonlySet<string>,
+): Set<string> {
+  const targets = new Set<string>();
+  for (const node of nodes) {
+    const target = graphCollapseTarget(node, expanded);
+    if (target !== null) targets.add(target);
+  }
+  return targets;
+}
+
+/** The collapsed groups among `nodes` (e.g. a whole selection) that can be opened to show their members. */
+export function graphExpandTargets(
+  nodes: Iterable<GraphNode | undefined>, expanded: ReadonlySet<string>,
+): Set<string> {
+  const targets = new Set<string>();
+  for (const node of nodes) {
+    if (node && !node.cell && node.children.length > 0 && !expanded.has(node.id)) targets.add(node.id);
+  }
+  return targets;
+}
+
+/** Collapse every class, leaving the other expanded groups as they are. */
+export function graphCollapseAll(layout: GraphLayout, expanded: ReadonlySet<string>): Set<string> {
+  const next = new Set(expanded);
+  const visit = (node: GraphNode) => {
+    if (node.classGroup) next.delete(node.id);
+    for (const child of node.children) visit(child);
+  };
+  for (const root of layout.roots) visit(root);
+  return next;
+}
+
 export function intersects(node: Pick<GraphNode, "x" | "y" | "w" | "h">, box: ViewBox): boolean {
   return node.x + node.w >= box.x && node.x <= box.x + box.w &&
     node.y + node.h >= box.y && node.y <= box.y + box.h;
