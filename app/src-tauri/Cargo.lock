@@ -1942,18 +1942,18 @@ dependencies = [
 
 [[package]]
 name = "model-core"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7cf500cf8645ccb265ae3279f0e26d564a93aeac80193d4e6b5023ed4bbfb58"
+checksum = "e8edc0c5f30d73e7eff2c8a15a9b91643799b5e3e954d5db992f8f77f35a6da6"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "model-detect"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5883a6e94df79bad217f68c579340c413551bcc79c478b774d3eb990418b434"
+checksum = "1d3558964fab62c716e388e6550005bb5fefa6742b4c2bc5c4b8129392c98a4a"
 dependencies = [
  "anyhow",
  "ignore",
@@ -1962,9 +1962,9 @@ dependencies = [
 
 [[package]]
 name = "model-link"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50c01c3b3c8a45c88d7253ca8ad28ea14d80ebabda5a71657e17f11bfbcbf9df"
+checksum = "5d47bec0ef067e8dbf0cdc50eac9444460acc6efef8f00228e6722817acc71df"
 dependencies = [
  "model-core",
  "model-detect",
@@ -1974,15 +1974,16 @@ dependencies = [
 
 [[package]]
 name = "model-scip"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26295b061e21e6b9cea23ca8607af2c86170565ea936a3cc9bcb29186ba5b1d9"
+checksum = "460a84f96e5fde3c4817964183b92faeee66f26ee7b2443ed23e26d4b822e315"
 dependencies = [
  "anyhow",
  "model-core",
  "protobuf",
  "rayon",
  "scip",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
