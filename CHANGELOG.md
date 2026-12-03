@@ -7,6 +7,8 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
 ### Added
 
 - `structure_model::impact(&Model, &Classification, changed_keys, &Propagation)` returns an
