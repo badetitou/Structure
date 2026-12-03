@@ -7,6 +7,8 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
 ### Added
 
 - `structure --version` prints the version and exits.
