@@ -521,6 +521,7 @@ pub fn classify(graph: &Graph, rules: &RuleSet, module_separator: char) -> Class
     }
     Classification {
         placements,
+        layers: vec![],
         domain_tree,
     }
 }
@@ -589,6 +590,7 @@ pub fn path_classification<'a>(
     }
     Classification {
         placements,
+        layers: vec![],
         domain_tree: Some(tree),
     }
 }

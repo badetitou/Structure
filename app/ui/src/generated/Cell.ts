@@ -17,4 +17,10 @@ domain: string,
  * Number of top-level symbols; the list is `matrix::cell_symbols_in`
  * (the `cell_symbols` command).
  */
-size: number, };
+size: number, 
+/**
+ * Ids of the top-level symbols in the cell, sorted. Filled only when
+ * membership is requested (`analyze --members`, `structure-model`);
+ * omitted when empty.
+ */
+members?: Array<string>, };

@@ -329,6 +329,7 @@ pub fn build_in(
                 layer,
                 domain: domain.to_string(),
                 size,
+                members: vec![],
             }
         })
         .collect();
@@ -389,6 +390,7 @@ pub fn build_in(
         domains,
         cells,
         edges,
+        kind_edges: vec![],
         http_edges,
         rpc_edges,
         warnings: vec![],
@@ -400,6 +402,29 @@ pub fn build_in(
             edges: graph.edges.len(),
             elapsed_ms,
         },
+    }
+}
+
+/// Fills `Cell::members` of `m` from `cls`: the ids of the top-level symbols
+/// placed in each cell (by layer and domain), sorted. Cells without
+/// placements keep an empty list.
+pub fn fill_members(m: &mut Matrix, cls: &Classification) {
+    let mut by_cell: HashMap<(&LayerId, &str), Vec<&str>> = HashMap::new();
+    for (id, p) in &cls.placements {
+        by_cell
+            .entry((&p.layer, p.domain.as_str()))
+            .or_default()
+            .push(id.as_str());
+    }
+    for cell in &mut m.cells {
+        cell.members = by_cell
+            .get(&(&cell.layer, cell.domain.as_str()))
+            .map(|ids| {
+                let mut ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+                ids.sort();
+                ids
+            })
+            .unwrap_or_default();
     }
 }
 

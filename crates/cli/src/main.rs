@@ -7,7 +7,11 @@ use structure_core::model::{Cell, Impact, Matrix, Progress};
 use structure_core::pipeline::{self, Analysis, Options};
 
 #[derive(Parser)]
-#[command(name = "structure", about = "Structure: call-graph matrix and impact")]
+#[command(
+    name = "structure",
+    version,
+    about = "Structure: call-graph matrix and impact"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -32,6 +36,9 @@ enum Command {
         /// STRUCTURE_INDEXER_TIMEOUT.
         #[arg(long)]
         indexer_timeout: Option<u64>,
+        /// List the top-level symbols of each cell (`members`).
+        #[arg(long)]
+        members: bool,
     },
     /// Compute the impact of a diff.
     Impact {
@@ -177,8 +184,12 @@ fn main() -> Result<()> {
             reindex,
             no_scip,
             indexer_timeout,
+            members,
         } => {
-            let a = run_analysis(&paths, reindex, true, no_scip, indexer_timeout)?;
+            let mut a = run_analysis(&paths, reindex, true, no_scip, indexer_timeout)?;
+            if members {
+                structure_core::matrix::fill_members(&mut a.matrix, &a.classification);
+            }
             print_table(&a.matrix);
             write_json(&a.matrix, &output)
         }

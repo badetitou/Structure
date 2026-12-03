@@ -7,6 +7,23 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- `structure --version` prints the version and exits.
+- `structure analyze --members` lists the top-level symbols of each cell (`cells[].members`).
+- New crate `structure-model`: the library over a `model_core::Model`. `classify`,
+  `matrix` (membership, `kind_edges` by relation kind, `members`), `graph` (view graph
+  with cell ids), `impact` (propagation with `model-analysis`, projected onto cells),
+  `parse_rules` and `builtin_rules`. Errors are `StructureError` with stable codes
+  (`STRUCTURE_RULES_PARSE`, `STRUCTURE_LENS_UNKNOWN`, `STRUCTURE_LANGUAGE_UNSUPPORTED`,
+  `STRUCTURE_ANALYSIS`). Benchmark: classify + matrix on ~3 000 entities, about 5 ms.
+- Wire types: `Classification.layers`, `Cell.members`, `Matrix.kind_edges` (`KindEdge`);
+  all additive, omitted from JSON when empty.
+
+### Changed
+
+- `LayerId` is ordered (`Ord`), so it can key maps.
+
 ## [0.3.5] - 2026-12-04
 
 ### Changed

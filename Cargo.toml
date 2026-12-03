@@ -13,6 +13,7 @@ members = [
     "crates/core",
     "crates/cli",
     "crates/wasm",
+    "crates/model",
 ]
 exclude = ["app"]
 
@@ -40,3 +41,6 @@ ts-rs = "12"
 model-core = "0.10.1"
 model-scip = "0.10.1"
 model-link = "0.10.1"
+model-analysis = "0.10.1"
+thiserror = "2"
+criterion = "0.8"
