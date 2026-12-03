@@ -55,4 +55,16 @@ describe("graph gravity layouts", () => {
     expect(result.size).toBe(2000);
     for (const p of result.values()) expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
   });
+
+  it("puts layer rank on the row axis and communities on the column axis", () => {
+    const layers = new Map([["front-a", 0], ["front-b", 0], ["back-a", 1], ["back-b", 1]]);
+    const rows = graphGravity("layers", groups, level, layers);
+    expect(rows.get("front-a")?.y).toBe(rows.get("front-b")?.y);
+    expect(rows.get("back-a")?.y).toBeGreaterThan(rows.get("front-a")?.y ?? 0);
+    expect(rows.get("front-a")?.layered).toBe(true);
+    expect(rows.get("front-a")?.x).toBe(rows.get("front-b")?.x);
+    const grid = graphGravity("layers-communities", groups, level, layers);
+    expect(grid.get("front-a")?.x).toBe(grid.get("back-a")?.x);
+    expect(grid.get("front-a")?.x).not.toBe(grid.get("front-b")?.x);
+  });
 });

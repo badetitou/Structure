@@ -10,6 +10,10 @@
   import { adjacency, reach, visibleEdges } from "../../graph";
   import { cellGraphMatrix, matrixColours, symbolImpact, symbolMatrix } from "../../graphdata";
   import { GRAVITY_MODES, graphGravity, type GravityMode } from "../../graphgravity";
+  import {
+    BAND_HEIGHT, edgeLook, edgeRole, layerConformance, layerRanks, nodeLayers, type EdgeMode,
+  } from "../../graphlayers";
+  import { communityHulls } from "../../graphhulls";
   import type { CommunityResult } from "../../graphcommunities";
   import { FORCE_LINK_LIMIT, type ForceRequest, type ForceResult } from "../../graphforce";
   import { GRAPH_STYLES, graphColours, graphDragPins, graphSelectedLeaves, updateGraph } from "../../graphcytoscape";
@@ -34,7 +38,10 @@
   let height = $state(1);
   let limit = $state<number | null>(2000);
   let impactOnly = $state(false);
-  let layoutMode = $state<GravityMode>("free");
+  let layoutMode = $state<GravityMode>("layers");
+  let edgeMode = $state<EdgeMode>("focus");
+  let showHulls = $state(true);
+  let legendOpen = $state(false);
   let retry = $state(0);
   let loaded = $state.raw<{ matrix: Matrix; graph: SymbolGraph } | null>(null);
   let loadError = $state("");
@@ -123,6 +130,11 @@
     cellMap: new Map(matrix.cells.map((c) => [c.id, c.id])),
   });
   const pinCount = $derived(pinned?.layout === layout ? pinned.points.size : 0);
+  const ranks = $derived(layerRanks(matrix, raw));
+  const layered = $derived(layoutMode === "layers" || layoutMode === "layers-communities");
+  const nodeRank = $derived(nodeLayers(level0, ranks.leaves));
+  const conformance = $derived(layerConformance(source.edges, ranks.leaves, ranks.layers.length));
+  const hulls = $derived(showHulls && partition ? communityHulls(source.gravityGroups, level) : []);
   const forceEdges = $derived([...basis.outgoing.values()].flat());
   const applicationCount = $derived(new Set([...source.gravityGroups.values()].map((g) => g.application)).size);
 
@@ -189,7 +201,7 @@
     const current = basis;
     if (raw && !partition && !communityError) { running = false; return; }
     const initial = seeds;
-    const targets = graphGravity(layoutMode, source.gravityGroups, current);
+    const targets = graphGravity(layoutMode, source.gravityGroups, current, ranks.leaves);
     const links = forceEdges.slice(0, FORCE_LINK_LIMIT).map((e) => ({ source: e.from, target: e.to, weight: e.weight }));
     void reset;
     // Pins persist through zoom, but belong to this dataset and simulation frontier.
@@ -199,7 +211,7 @@
       const target = targets.get(id);
       return {
         id, ...p, radius: Math.max(65, Math.sqrt(current.nodes.get(id)?.count ?? 1) * 24),
-        ...(target ? { targetX: target.x, targetY: target.y, application: target.application, group: target.group } : {}),
+        ...(target ? { targetX: target.x, targetY: target.y, application: target.application, group: target.group, layered: target.layered } : {}),
         ...(pins.has(id) ? { fx: p.x, fy: p.y } : {}),
       };
     });
@@ -417,7 +429,7 @@
   $effect(() => {
     const cy = renderer, rgb = palette.rgb;
     if (!cy || !rgb || gesture) return;
-    const data = { frame, box, width, selected, hover, picked, singleImpact, multiImpact, colours, raw, hoverReach, impactOnly, fitted };
+    const data = { frame, box, width, selected, hover, picked, singleImpact, multiImpact, colours, raw, hoverReach, impactOnly, fitted, nodeRank, edgeMode };
     const request = requestAnimationFrame(() => {
       try {
         const impact = data.multiImpact?.union ?? data.singleImpact;
@@ -451,11 +463,18 @@
         });
         for (const edge of data.frame.edges) {
           const kind = edgeKind(edge.from, edge.to, data.hoverReach, data.impactOnly ? impact : null);
+          const role = edgeRole(data.nodeRank.get(edge.from), data.nodeRank.get(edge.to));
+          const look = edgeLook(role, kind, data.edgeMode,
+            data.selected.has(edge.from) || data.selected.has(edge.to) || data.hover === edge.from || data.hover === edge.to);
+          if (!look.show) continue;
           elements.push({ group: "edges", selectable: false, data: {
             id: `edge/${JSON.stringify([edge.from, edge.to])}`, source: edge.from, target: edge.to,
-            colour: rgb(kind === "fwd" ? "--fwd" : kind === "bwd" ? "--bwd" : kind === "imp" ? "--edge-impact" : "--edge"),
-            opacity: (data.hoverReach || data.impactOnly) && kind === "def" ? 0.06 : 0.6,
-            width: Math.min(2.5, 0.5 + Math.log2(edge.weight + 1) / 4) * data.box.w / data.width,
+            colour: rgb(look.violation && kind === "def" ? "--destructive"
+              : kind === "fwd" ? "--fwd" : kind === "bwd" ? "--bwd" : kind === "imp" ? "--edge-impact" : "--edge"),
+            opacity: (data.hoverReach || data.impactOnly) && kind === "def" && !look.violation ? 0.06
+              : look.violation ? 0.9 : 0.6,
+            width: (Math.min(2.5, 0.5 + Math.log2(edge.weight + 1) / 4) + (look.violation ? 0.8 : 0)) * data.box.w / data.width,
+            dashed: look.dashed,
           } });
         }
         syncing = true;
@@ -510,12 +529,25 @@
         onchange={() => { pinned = null; coordinates = null; camera = null; }}
       >
         {#each GRAVITY_MODES as mode}
-          <option value={mode.id} disabled={(mode.id === "communities" || mode.id === "nested") && !partition}>
+          <option value={mode.id}
+            disabled={(mode.id === "communities" || mode.id === "nested" || mode.id === "layers-communities") && !partition}>
             {mode.label}
           </option>
         {/each}
       </select>
     </label>
+    <label class="flex items-center gap-1">
+      Edges
+      <select aria-label="Graph edge display" bind:value={edgeMode}
+        title="Focus: violations plus edges around the hovered or selected nodes. All: every dependency."
+        class="rounded border bg-background px-1 py-0.5">
+        <option value="focus">Focus + violations</option>
+        <option value="all">All dependencies</option>
+      </select>
+    </label>
+    <Toggle variant="outline" size="sm" class="h-6 px-2 text-xs" aria-label="Show community regions"
+      title="Draw a region around each Louvain community" pressed={showHulls} disabled={!partition}
+      onPressedChange={(on) => { showHulls = on; }}>Communities</Toggle>
     <label class="flex items-center gap-1">
       Symbols
       <select aria-label="Graph symbol limit" bind:value={limit} class="rounded border bg-background px-1 py-0.5">
@@ -550,6 +582,41 @@
     <span class="text-muted-foreground" role="status">{loading ? "Loading symbols..." : communityBusy ? "Detecting communities..." : running ? "Arranging..." : "Force layout"}{pinCount ? ` / ${pinCount} pinned` : ""}</span>
   </div>
   <div class="relative min-h-0 min-w-0 flex-1">
+    {#if palette.rgb && (hulls.length || (layered && ranks.layers.length > 1))}
+      {@const s = box.w / width}
+      {@const rgb = palette.rgb}
+      <svg class="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true"
+        viewBox="{box.x} {box.y} {box.w} {box.h}" preserveAspectRatio="none">
+        {#if layered}
+          {#each ranks.layers as layer (layer.id)}
+            {@const top = (layer.rank - 0.5) * BAND_HEIGHT}
+            <rect x={box.x} y={top} width={box.w} height={BAND_HEIGHT}
+              fill={rgb("--foreground")} fill-opacity={layer.rank % 2 ? 0.045 : 0.015} />
+            <line x1={box.x} x2={box.x + box.w} y1={top} y2={top} stroke={rgb("--edge")} stroke-opacity="0.35"
+              stroke-width={s} />
+            <text x={box.x + 10 * s} y={top + 20 * s} font-size={13 * s} font-weight="600" fill={rgb("--foreground")}
+              fill-opacity="0.75">{layer.label} · {layer.count} {raw ? "symbols" : "cells"}{conformance.backBy[layer.rank]
+                ? ` · ${conformance.backBy[layer.rank]} back-call${conformance.backBy[layer.rank] === 1 ? "" : "s"}` : ""}</text>
+          {/each}
+          {#each conformance.absent as rank (rank)}
+            {@const mid = (rank + 0.5) * BAND_HEIGHT}
+            <line x1={box.x + 24 * s} x2={box.x + 24 * s} y1={mid - 70 * s} y2={mid + 70 * s}
+              stroke={rgb("--destructive")} stroke-width={2 * s} stroke-dasharray="{2 * s} {5 * s}" stroke-opacity="0.8" />
+            <path d="M {box.x + 24 * s - 6 * s} {mid + 70 * s - 8 * s} L {box.x + 24 * s} {mid + 70 * s} L {box.x + 24 * s + 6 * s} {mid + 70 * s - 8 * s}"
+              fill="none" stroke={rgb("--destructive")} stroke-width={2 * s} stroke-opacity="0.8" />
+            <text x={box.x + 36 * s} y={mid + 4 * s} font-size={12 * s} fill={rgb("--destructive")} fill-opacity="0.9">
+              no dependency {ranks.layers[rank].label} → {ranks.layers[rank + 1].label}</text>
+          {/each}
+        {/if}
+        {#each hulls as hull, i (hull.key)}
+          {@const colour = rgb(`--lane-${i % 8}`)}
+          <polygon points={hull.points.map((p) => `${p.x},${p.y}`).join(" ")} fill={colour} fill-opacity="0.09"
+            stroke={colour} stroke-opacity="0.6" stroke-width={2 * s} stroke-linejoin="round" />
+          <text x={Math.min(...hull.points.map((p) => p.x)) + 8 * s} y={Math.min(...hull.points.map((p) => p.y)) + 16 * s}
+            font-size={12 * s} fill={colour}>{hull.label} · {hull.nodes}</text>
+        {/each}
+      </svg>
+    {/if}
     <!-- Cytoscape is a keyboard-operated application, not a document element. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div
@@ -572,7 +639,13 @@
       </div>
     {/if}
     <div class="pointer-events-none absolute bottom-2 left-2 max-w-[95%] rounded border bg-card/95 px-2 py-1 text-xs text-muted-foreground">
-      <div>{frame.nodes.length} nodes / {raw?.total_symbols ?? matrix.cells.length} {raw ? "symbols" : "cells"} · {frame.edges.length} directed links</div>
+      <div class="flex items-center gap-2">
+        <span>{frame.nodes.length} nodes / {raw?.total_symbols ?? matrix.cells.length} {raw ? "symbols" : "cells"} · {frame.edges.length} directed links</span>
+        <button type="button" class="pointer-events-auto rounded border px-1 hover:bg-accent" aria-expanded={legendOpen}
+          title={legendOpen ? "Hide help and legend" : "Show help and legend"}
+          onclick={() => { legendOpen = !legendOpen; }}>{legendOpen ? "Hide help ▾" : "Help ▸"}</button>
+      </div>
+      {#if legendOpen}
       <div>Drag node to pin · drag background to pan · scroll to zoom</div>
       <div>Shift-click to toggle · Shift-drag to box-select · drag selected nodes to move them</div>
       {#if chosen?.size}<div role="status">{chosen.size} {raw ? "symbol" : "cell"}{chosen.size === 1 ? "" : "s"} selected · Escape clears selection</div>{/if}
@@ -580,6 +653,9 @@
       <div>Double-click a symbol to {pinnedColourCell !== null ? "change or release colour pin" : "pin reach colours"}</div>
       <div>{impactOnly ? "Colour: changed symbols / impact distance (1-5+)" : "Colour: matrix cell · existing category palette"}</div>
       <div>Layout: {GRAVITY_MODES.find((m) => m.id === layoutMode)?.label} · {applicationCount} application{applicationCount === 1 ? "" : "s"}</div>
+      {#if layered && ranks.layers.length > 1}
+        <div>Rows = layers (top depends on bottom) · {conformance.back} back-call{conformance.back === 1 ? "" : "s"} (red dashed) · {conformance.skip} layer-skipping (dashed) · {conformance.absent.length} missing layer link{conformance.absent.length === 1 ? "" : "s"} (red dotted)</div>
+      {/if}
       {#if communities?.graph === raw}<div>{communities.result.count} Louvain communities · expand groups to inspect symbols</div>{/if}
       {#if raw && (raw.total_symbols > raw.symbols.length || raw.total_edges > raw.edges.reduce((n, e) => n + e.targets.length, 0))}
         <div>Loaded {raw.symbols.length}/{raw.total_symbols} symbols; {raw.edges.reduce((n, e) => n + e.targets.length, 0)}/{raw.total_edges} dependencies. Raise the symbol limit for more detail.</div>
@@ -589,6 +665,7 @@
       {/if}
       {#if !capabilities.symbolGraph}<div>This backend exposes matrix cells only, not symbol dependencies.</div>{/if}
       {#if source.cells.length === 0 && !loading}<div>No symbols in this analysis.</div>{/if}
+      {/if}
     </div>
     {#if loadError || forceError || communityError || rendererError || palette.error}
       <div class="absolute top-2 left-2 flex max-w-[90%] items-center gap-2 rounded border bg-card px-2 py-1 text-xs text-destructive" role="alert">
