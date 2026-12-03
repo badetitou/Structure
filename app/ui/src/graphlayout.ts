@@ -19,6 +19,7 @@ export interface GraphNode {
   parent?: GraphNode;
   children: GraphNode[];
   cell?: ViewCell;
+  classGroup?: boolean;
 }
 
 export interface GraphLayout {
@@ -30,26 +31,36 @@ export interface GraphLayout {
   levelCounts: number[];
 }
 
-/** A stable spatial hierarchy: consecutive domains share a cluster, within each layer.
+/** A stable spatial hierarchy: classes contain their members; other cells share clusters.
  * No force simulation or pairwise node comparisons, even for large inputs. */
-export function graphLayout(matrix: Matrix): GraphLayout {
+export function graphLayout(
+  matrix: Matrix, classMembers: ReadonlyMap<string, readonly string[]> = new Map(),
+): GraphLayout {
   const labels = new Map(matrix.layers.map((l) => [l.id, l.label]));
-  const layers = new Map<string, ViewCell[]>();
+  const cellsById = new Map<string, ViewCell>();
+  for (const cell of matrix.cells) cellsById.set(cell.id, { ...cell, label: cell.domain, members: [cell.id] });
+  const memberIds = new Set([...classMembers.values()].flat());
+  const layers = new Map<string, { cell: ViewCell; members: ViewCell[] }[]>();
   for (const layer of matrix.layers) layers.set(layer.id, []);
-  for (const cell of matrix.cells) {
+  for (const cell of cellsById.values()) {
+    if (memberIds.has(cell.id)) continue;
     let list = layers.get(cell.layer);
     if (!list) layers.set(cell.layer, (list = []));
-    list.push({ ...cell, label: cell.domain, members: [cell.id] });
+    const members = classMembers.get(cell.id)?.flatMap((id) => {
+      const member = cellsById.get(id);
+      return member ? [member] : [];
+    }) ?? [];
+    list.push({ cell, members });
   }
   const roots: GraphNode[] = [];
   const leaves = new Map<string, GraphNode>();
   let maxDepth = 0;
   const counts: number[] = [];
   const ended: number[] = [];
-  const groups = [...layers].filter(([, cells]) => cells.length > 0).map(([layer, cells]) => {
-    cells.sort((a, b) => a.domain.localeCompare(b.domain) || a.id.localeCompare(b.id));
-    const side = Math.ceil(Math.sqrt(cells.length));
-    return { layer, cells, w: side * 180, h: Math.ceil(cells.length / side) * 90 };
+  const groups = [...layers].filter(([, items]) => items.length > 0).map(([layer, items]) => {
+    items.sort((a, b) => a.cell.domain.localeCompare(b.cell.domain) || a.cell.id.localeCompare(b.cell.id));
+    const side = Math.ceil(Math.sqrt(items.length));
+    return { layer, items, w: side * 180, h: Math.ceil(items.length / side) * 90 };
   });
   const columns = Math.max(1, Math.ceil(Math.sqrt(groups.length)));
   const widths: number[] = [];
@@ -66,43 +77,70 @@ export function graphLayout(matrix: Matrix): GraphLayout {
   };
   const xs = offsets(widths);
   const ys = offsets(heights);
-  groups.forEach(({ layer, cells, w, h }, i) => {
+  groups.forEach(({ layer, items, w, h }, i) => {
     const x = xs[i % columns];
     const y = ys[Math.floor(i / columns)];
     const label = labels.get(layer) ?? layer;
-    const build = (start: number, end: number, box: ViewBox, depth: number, parent?: GraphNode): GraphNode => {
-      const first = cells[start];
-      const last = cells[end - 1];
-      const cell = end - start === 1 ? first : undefined;
+    const buildCell = (cell: ViewCell, box: ViewBox, depth: number, parent?: GraphNode): GraphNode => {
       const node: GraphNode = {
-        id: cell ? `cell/${cell.id}` : `cluster/${layer}/${start}/${end}`,
-        label: cell ? `${label}: ${cell.label}` : depth === 0 ? label : `${first.domain} ... ${last.domain}`,
+        id: `cell/${cell.id}`, label: `${label}: ${cell.label}`, group: layer,
+        ...box, size: cell.size, count: 1, depth, parent, children: [], cell,
+      };
+      leaves.set(cell.id, node);
+      return node;
+    };
+    const build = (start: number, end: number, box: ViewBox, depth: number, parent?: GraphNode): GraphNode => {
+      const first = items[start];
+      const last = items[end - 1];
+      const item = end - start === 1 ? first : undefined;
+      if (item?.members.length) {
+        const node: GraphNode = {
+          id: `class/${JSON.stringify(item.cell.id)}`, label: item.cell.label, group: layer,
+          ...box, size: item.cell.size + item.members.reduce((sum, member) => sum + member.size, 0),
+          count: item.members.length + 1, depth, parent, children: [], classGroup: true,
+        };
+        const members = [item.cell, ...item.members].sort((a, b) =>
+          Number(a.id !== item.cell.id) - Number(b.id !== item.cell.id) ||
+          a.domain.localeCompare(b.domain) || a.id.localeCompare(b.id));
+        const columns = Math.ceil(Math.sqrt(members.length));
+        const rows = Math.ceil(members.length / columns);
+        node.children = members.map((member, index) => {
+          const column = index % columns;
+          const row = Math.floor(index / columns);
+          const memberBox = {
+            x: box.x + box.w * column / columns,
+            y: box.y + box.h * row / rows,
+            w: box.w * (column + 1) / columns - box.w * column / columns,
+            h: box.h * (row + 1) / rows - box.h * row / rows,
+          };
+          return buildCell(member, memberBox, depth + 1, node);
+        });
+        return node;
+      }
+      if (item) return buildCell(item.cell, box, depth, parent);
+      const node: GraphNode = {
+        id: `cluster/${layer}/${start}/${end}`,
+        label: depth === 0 ? label : `${first.cell.domain} ... ${last.cell.domain}`,
         group: layer,
         ...box,
         size: 0,
-        count: end - start,
+        count: items.slice(start, end).reduce((sum, entry) => sum + entry.members.length + 1, 0),
         depth,
         parent,
         children: [],
-        cell,
       };
-      if (cell) {
-        node.size = cell.size;
-        leaves.set(cell.id, node);
-      } else {
-        const mid = start + Math.ceil((end - start) / 2);
-        const ratio = (mid - start) / (end - start);
-        const horizontal = box.w >= box.h;
-        const a = horizontal ? { ...box, w: box.w * ratio } : { ...box, h: box.h * ratio };
-        const b = horizontal
-          ? { ...box, x: box.x + a.w, w: box.w - a.w }
-          : { ...box, y: box.y + a.h, h: box.h - a.h };
-        node.children = [build(start, mid, a, depth + 1, node), build(mid, end, b, depth + 1, node)];
-        node.size = node.children[0].size + node.children[1].size;
-      }
+      const mid = start + Math.ceil((end - start) / 2);
+      const ratio = (mid - start) / (end - start);
+      const horizontal = box.w >= box.h;
+      const a = horizontal ? { ...box, w: box.w * ratio } : { ...box, h: box.h * ratio };
+      const b = horizontal
+        ? { ...box, x: box.x + a.w, w: box.w - a.w }
+        : { ...box, y: box.y + a.h, h: box.h - a.h };
+      node.children = [build(start, mid, a, depth + 1, node), build(mid, end, b, depth + 1, node)];
+      node.size = node.children[0].size + node.children[1].size;
       return node;
     };
-    roots.push(build(0, cells.length, { x, y, w, h }, 0));
+    roots.push(build(0, items.length, { x, y, w, h }, 0));
   });
   // Even an edgeless graph with one singleton community per cell needs a bounded frontier.
   if (roots.length > 128) {
@@ -154,27 +192,59 @@ export function graphBudgetDepth(layout: GraphLayout, budget: number): number {
 }
 
 export interface GraphLevel {
-  depth: number;
   nodes: Map<string, GraphNode>;
   cellMap: Map<string, string>;
   outgoing: Map<string, CellEdge[]>;
+  expanded: ReadonlySet<string>;
 }
 
-/** Recomputed only when the discrete detail level or enabled edge kinds change, not on pan. */
-/** A colour pin follows its entity through LOD changes, independently of pointer hover. */
+/** A colour pin follows its entity through group expansion, independently of pointer hover. */
 export function graphReachAnchor(level: GraphLevel, hover: string | null, pinnedCell: string | null): string | null {
   if (pinnedCell !== null) return level.cellMap.get(pinnedCell) ?? null;
   return hover !== null && level.nodes.has(hover) ? hover : null;
 }
 
-export function graphLevel(layout: GraphLayout, depth: number, edges: readonly CellEdge[]): GraphLevel {
+/** Expand the spatial hierarchy only as far as the simulation budget can support initially. */
+export function graphInitialExpanded(layout: GraphLayout, depth: number): Set<string> {
+  const expanded = new Set<string>();
+  const visit = (node: GraphNode) => {
+    if (node.depth >= depth || node.children.length === 0 || node.classGroup) return;
+    expanded.add(node.id);
+    for (const child of node.children) visit(child);
+  };
+  for (const root of layout.roots) visit(root);
+  return expanded;
+}
+
+/** Show every class, but leave each class's members collapsed initially. */
+export function graphDefaultExpanded(layout: GraphLayout): Set<string> {
+  const expanded = new Set<string>();
+  const visit = (node: GraphNode) => {
+    if (node.children.length === 0 || node.classGroup) return;
+    expanded.add(node.id);
+    for (const child of node.children) visit(child);
+  };
+  for (const root of layout.roots) visit(root);
+  return expanded;
+}
+
+/** Recompute the visible frontier only when groups or enabled edge kinds change, not on pan. */
+export function graphLevel(
+  layout: GraphLayout, expanded: ReadonlySet<string>, edges: readonly CellEdge[],
+): GraphLevel {
   const nodes = new Map<string, GraphNode>();
   const cellMap = new Map<string, string>();
-  const visit = (n: GraphNode, owner?: GraphNode) => {
-    const target = owner ?? (n.depth >= depth || n.cell ? n : undefined);
-    if (target) nodes.set(target.id, target);
-    if (n.cell && target) cellMap.set(n.cell.id, target.id);
-    for (const child of n.children) visit(child, target);
+  const mapLeaves = (node: GraphNode, target: GraphNode) => {
+    if (node.cell) cellMap.set(node.cell.id, target.id);
+    else for (const child of node.children) mapLeaves(child, target);
+  };
+  const visit = (node: GraphNode) => {
+    if (expanded.has(node.id) && node.children.length > 0) {
+      for (const child of node.children) visit(child);
+    } else {
+      nodes.set(node.id, node);
+      mapLeaves(node, node);
+    }
   };
   for (const root of layout.roots) visit(root);
   const grouped = new Map<string, Map<string, CellEdge>>();
@@ -192,7 +262,17 @@ export function graphLevel(layout: GraphLayout, depth: number, edges: readonly C
   for (const [id, targets] of grouped) {
     outgoing.set(id, [...targets.values()].sort((a, b) => b.weight - a.weight || a.to.localeCompare(b.to)));
   }
-  return { depth, nodes, cellMap, outgoing };
+  return { nodes, cellMap, outgoing, expanded };
+}
+
+/** Find the nearest expanded ancestor to collapse from a visible node. */
+export function graphCollapseTarget(node: GraphNode | undefined, expanded: ReadonlySet<string>): string | null {
+  let parent = node?.parent;
+  while (parent) {
+    if (parent.classGroup && expanded.has(parent.id)) return parent.id;
+    parent = parent.parent;
+  }
+  return null;
 }
 
 export function intersects(node: Pick<GraphNode, "x" | "y" | "w" | "h">, box: ViewBox): boolean {
@@ -231,8 +311,8 @@ export function graphSeed(index: number): GraphPoint {
   return { x: radius * Math.cos(angle), y: radius * Math.sin(angle) };
 }
 
-/** Force positions belong to the simulation frontier; coarser LOD nodes sit at their
- * descendants' centroid. Zooming never starts a new simulation or moves a leaf. */
+/** Force positions belong to the simulation frontier; collapsed groups sit at their
+ * descendants' centroid. Expanding never starts a new simulation or moves a leaf. */
 export function positionGraph(
   layout: GraphLayout, basis: GraphLevel, level: GraphLevel, positions: ReadonlyMap<string, GraphPoint>,
 ) {
@@ -246,7 +326,9 @@ export function positionGraph(
     const p = positions.get(node.id) ?? { x, y };
     record(node, p, Math.max(12, node.w / anchor.w * region), Math.max(12, node.h / anchor.h * region));
     const shifted = { x: point.x + p.x - x, y: point.y + p.y - y };
-    if (node.depth < level.depth) for (const child of node.children) finer(child, anchor, shifted, region);
+    if (level.expanded.has(node.id)) {
+      for (const child of node.children) finer(child, anchor, shifted, region);
+    }
   };
   const visit = (node: GraphNode): { x: number; y: number; count: number } => {
     let point = positions.get(node.id);
@@ -254,7 +336,9 @@ export function positionGraph(
       const p = point ?? { x: node.x + node.w / 2, y: node.y + node.h / 2 };
       const region = Math.max(120, Math.sqrt(node.count) * 32);
       record(node, p, region, node.count > 1 ? region : 56);
-      if (level.depth > basis.depth) for (const child of node.children) finer(child, node, p, region);
+      if (level.expanded.has(node.id)) {
+        for (const child of node.children) finer(child, node, p, region);
+      }
       return { ...p, count: node.count };
     } else {
       let x = 0, y = 0, count = 0;

@@ -9,7 +9,7 @@ const groups = new Map<string, GravityGroup>([
   ["back-b", { application: "back", community: "b" }],
 ]);
 const level: GraphLevel = {
-  depth: 1, nodes: new Map(), outgoing: new Map(),
+  nodes: new Map(), outgoing: new Map(), expanded: new Set(),
   cellMap: new Map([...groups.keys()].map((id) => [id, id])),
 };
 const distance = (a: GraphPoint, b: GraphPoint) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -37,7 +37,7 @@ describe("graph gravity layouts", () => {
     expect(graphGravity("nested", new Map([...groups].reverse()), level)).toEqual(nested);
   });
 
-  it("averages targets for coarse LOD representatives and keeps the worker input bounded", () => {
+  it("averages targets for collapsed groups and keeps the worker input bounded", () => {
     const coarse = { ...level, cellMap: new Map([...groups.keys()].map((id) =>
       [id, id === "back-b" ? id : "aggregate"])) };
     const targets = graphGravity("nested", groups, coarse);

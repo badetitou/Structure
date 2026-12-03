@@ -50,7 +50,7 @@ export function updateGraph(cy: Core, elements: ElementDefinition[]): void {
   });
 }
 
-/** Preserve offscreen leaf selections when Cytoscape selects or unselects LOD representatives. */
+/** Preserve offscreen leaf selections when Cytoscape selects or unselects collapsed groups. */
 export function graphSelectedLeaves(cy: Core, level: GraphLevel, previous: ReadonlySet<string>): Set<string> {
   const next = new Set(previous);
   const selectedRepresentatives = new Set([...previous].map((leaf) => level.cellMap.get(leaf)));
@@ -70,7 +70,9 @@ export function graphDragPins(
 ): Map<string, GraphPoint> {
   const pins = new Map<string, GraphPoint>();
   const visit = (node: GraphNode, delta: GraphPoint) => {
-    if (basis.nodes.has(node.id) || node.depth > basis.depth) {
+    let ancestor = node.parent;
+    while (ancestor && !basis.nodes.has(ancestor.id)) ancestor = ancestor.parent;
+    if (basis.nodes.has(node.id) || ancestor) {
       const positioned = level.nodes.get(node.id);
       const point = positions.get(node.id) ?? (positioned
         ? { x: positioned.x + positioned.w / 2, y: positioned.y + positioned.h / 2 } : undefined);

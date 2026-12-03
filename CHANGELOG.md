@@ -7,6 +7,14 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-04
+
+### Changed
+
+- The graph view no longer changes detail level with zoom. Classes, interfaces and
+  enums are always visible, with their methods, constructors and fields collapsed
+  inside; double-click or Space expands a group, Backspace collapses it.
+
 ## [0.3.4] - 2026-12-03
 
 ### Fixed

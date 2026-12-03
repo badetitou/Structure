@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ElementDefinition } from "cytoscape";
 import type { Matrix } from "./api";
 import { graphDragPins, graphSelectedLeaves, updateGraph } from "./graphcytoscape";
-import { graphLayout, graphLevel, positionGraph } from "./graphlayout";
+import { graphInitialExpanded, graphLayout, graphLevel, positionGraph } from "./graphlayout";
 
 const matrix: Matrix = {
   project: "test", language: "java", domains: ["a", "b", "c", "d"],
@@ -13,7 +13,7 @@ const matrix: Matrix = {
   stats: { files: 1, symbols: 4, edges: 0, elapsed_ms: 0 },
 };
 const layout = graphLayout(matrix);
-const detail = graphLevel(layout, layout.maxDepth, []);
+const detail = graphLevel(layout, graphInitialExpanded(layout, layout.maxDepth), []);
 const cy = () => cytoscape({ headless: true, layout: { name: "preset" } });
 const instances: ReturnType<typeof cy>[] = [];
 function instance() {
@@ -55,7 +55,7 @@ describe("Cytoscape graph adapter", () => {
     expect(graphSelectedLeaves(graph, detail, new Set(["d"]))).toEqual(new Set(["a", "d"]));
     graph.nodes().unselect();
     expect(graphSelectedLeaves(graph, detail, new Set(["a", "d"]))).toEqual(new Set(["d"]));
-    const coarse = graphLevel(layout, 1, []);
+    const coarse = graphLevel(layout, graphInitialExpanded(layout, 1), []);
     const first = coarse.cellMap.get("a")!;
     updateGraph(graph, [...coarse.nodes.keys()].map((id) => ({ data: { id }, selected: id === first })));
     expect(graphSelectedLeaves(graph, coarse, new Set())).toEqual(new Set(["a", "b"]));
@@ -66,7 +66,7 @@ describe("Cytoscape graph adapter", () => {
 
   it("translates all simulation descendants when dragging a collapsed community", () => {
     const positions = new Map([...detail.nodes.keys()].map((id, i) => [id, { x: i * 100, y: i * 50 }]));
-    const coarse = positionGraph(layout, detail, graphLevel(layout, 1, []), positions);
+    const coarse = positionGraph(layout, detail, graphLevel(layout, graphInitialExpanded(layout, 1), []), positions);
     const id = coarse.cellMap.get("a")!;
     const pins = graphDragPins(detail, coarse, positions, new Map([[id, { x: 75, y: -30 }]]));
     expect(pins.size).toBe(2);
@@ -79,7 +79,7 @@ describe("Cytoscape graph adapter", () => {
   });
 
   it("pins fine symbols beyond the simulation frontier without moving their coarse neighbours", () => {
-    const basis = graphLevel(layout, 0, []);
+    const basis = graphLevel(layout, new Set(), []);
     const root = [...basis.nodes.keys()][0];
     const positions = new Map([[root, { x: 100, y: 200 }]]);
     const finer = positionGraph(layout, basis, detail, positions);

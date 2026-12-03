@@ -3,8 +3,8 @@ import type { Matrix } from "./api";
 import { BWD, FWD, edgeKind, hoverCellPaint } from "./cellstate";
 import { adjacency, reach } from "./graph";
 import {
-  GRAPH_EDGE_LIMIT, GRAPH_NODE_LIMIT, graphBounds, graphBudgetDepth, graphFrame,
-  graphLayout, graphLevel, graphReachAnchor, graphSeed, graphSelection, positionGraph,
+  GRAPH_EDGE_LIMIT, GRAPH_NODE_LIMIT, graphBounds, graphBudgetDepth, graphCollapseTarget, graphDefaultExpanded,
+  graphFrame, graphInitialExpanded, graphLayout, graphLevel, graphReachAnchor, graphSeed, graphSelection, positionGraph,
 } from "./graphlayout";
 
 function matrix(count: number): Matrix {
@@ -21,7 +21,10 @@ function matrix(count: number): Matrix {
   };
 }
 
-describe("graph level of detail", () => {
+describe("graph expand and collapse", () => {
+  const atDepth = (layout: ReturnType<typeof graphLayout>, depth: number) =>
+    graphLevel(layout, graphInitialExpanded(layout, depth), []);
+
   it("replaces a node selection on click and toggles individual symbols on Shift-click", () => {
     const layout = graphLayout(matrix(4));
     const first = graphSelection(new Set(), layout.leaves.get("c0"), false);
@@ -40,19 +43,62 @@ describe("graph level of detail", () => {
     const selected = graphSelection(new Set(["c0", "c3"]), group, true);
     expect([...selected].sort()).toEqual(["c0", "c1", "c3"]);
     expect([...graphSelection(selected, group, true)]).toEqual(["c3"]);
-    const detailed = graphLevel(layout, layout.maxDepth, []);
+    const detailed = atDepth(layout, layout.maxDepth);
     expect([...selected].map((id) => detailed.nodes.get(detailed.cellMap.get(id)!)?.cell?.id))
       .toEqual([...selected]);
+  });
+
+  it("expands and collapses groups independently, preserving the visible frontier and edge aggregation", () => {
+    const layout = graphLayout(matrix(4));
+    const root = layout.roots[0];
+    const collapsed = graphLevel(layout, new Set(), []);
+    expect([...collapsed.nodes.keys()]).toEqual([root.id]);
+    expect(collapsed.cellMap.size).toBe(4);
+
+    const expandedRoot = new Set([root.id]);
+    const firstGroup = root.children[0];
+    const mixed = new Set([root.id, firstGroup.id]);
+    const level = graphLevel(layout, mixed, [
+      { from: "c0", to: "c2", weight: 3 },
+      { from: "c1", to: "c2", weight: 4 },
+    ]);
+
+    expect(level.nodes.has(root.id)).toBe(false);
+    expect(level.nodes.has(firstGroup.id)).toBe(false);
+    expect(level.nodes.size).toBe(3);
+    expect(level.cellMap.size).toBe(4);
+    expect([...level.outgoing.values()].flat().map((edge) => edge.weight).sort((a, b) => a - b)).toEqual([3, 4]);
+
+    expect(graphCollapseTarget(level.nodes.get(root.children[1].id), mixed)).toBeNull();
+    expect(graphCollapseTarget(level.nodes.get(firstGroup.children[0].id), expandedRoot)).toBeNull();
+  });
+
+  it("shows all class nodes while keeping their methods and fields collapsed", () => {
+    const layout = graphLayout(matrix(4), new Map([["c0", ["c1", "c2"]]]));
+    const expanded = graphDefaultExpanded(layout);
+    const collapsed = graphLevel(layout, expanded, []);
+    const classGroup = [...collapsed.nodes.values()].find((node) => node.classGroup)!;
+
+    expect(classGroup).toBeDefined();
+    expect([...collapsed.nodes.values()].filter((node) => node.cell).map((node) => node.cell?.id)).toEqual(["c3"]);
+    expect(collapsed.cellMap.get("c0")).toBe(classGroup.id);
+    expect(collapsed.cellMap.get("c1")).toBe(classGroup.id);
+    expect(collapsed.cellMap.get("c2")).toBe(classGroup.id);
+
+    const opened = graphLevel(layout, new Set([...expanded, classGroup.id]), []);
+    expect([...opened.nodes.values()].filter((node) => node.cell).map((node) => node.cell?.id).sort())
+      .toEqual(["c0", "c1", "c2", "c3"]);
+    expect(graphCollapseTarget(opened.nodes.get("cell/c1"), opened.expanded)).toBe(classGroup.id);
   });
 
   it("preserves every cell and its size through coarse and detailed levels", () => {
     const m = matrix(17);
     const layout = graphLayout(m);
-    const coarse = graphLevel(layout, 0, []);
+    const coarse = graphLevel(layout, new Set(), []);
     expect(coarse.nodes.size).toBe(1);
     expect([...coarse.nodes.values()][0].size).toBe(153);
     expect(new Set(coarse.cellMap.values()).size).toBe(1);
-    const detailed = graphLevel(layout, layout.maxDepth, []);
+    const detailed = atDepth(layout, layout.maxDepth);
     expect(detailed.nodes.size).toBe(17);
     for (const c of m.cells) {
       const node = detailed.nodes.get(detailed.cellMap.get(c.id)!);
@@ -64,7 +110,7 @@ describe("graph level of detail", () => {
   it("aggregates directed edge weights, drops internal edges and keeps isolated cells", () => {
     const m = matrix(4);
     const layout = graphLayout(m);
-    const level = graphLevel(layout, 1, [
+    const level = graphLevel(layout, graphInitialExpanded(layout, 1), [
       { from: "c0", to: "c2", weight: 3 },
       { from: "c1", to: "c2", weight: 4 },
       { from: "c2", to: "c0", weight: 2 },
@@ -76,13 +122,14 @@ describe("graph level of detail", () => {
 
   it("uses rendered node ids for transitive reaches and reached-by colours", () => {
     const layout = graphLayout(matrix(5));
-    const level = graphLevel(layout, layout.maxDepth, [
+    const level = atDepth(layout, layout.maxDepth);
+    const withEdges = graphLevel(layout, level.expanded, [
       { from: "c0", to: "c1", weight: 1 },
       { from: "c1", to: "c2", weight: 1 },
       { from: "c3", to: "c0", weight: 1 },
     ]);
-    const id = (cell: string) => level.cellMap.get(cell)!;
-    const adj = adjacency([...level.outgoing.values()].flat());
+    const id = (cell: string) => withEdges.cellMap.get(cell)!;
+    const adj = adjacency([...withEdges.outgoing.values()].flat());
     const hover = { id: id("c0"), fwd: reach(id("c0"), adj, "forward"), bwd: reach(id("c0"), adj, "backward") };
     expect(hoverCellPaint(id("c2"), hover).fill).toBe(FWD);
     expect(hoverCellPaint(id("c3"), hover).fill).toBe(BWD);
@@ -91,10 +138,10 @@ describe("graph level of detail", () => {
     expect(edgeKind(id("c3"), id("c0"), hover, null)).toBe("bwd");
   });
 
-  it("keeps pinned reach colours after pointer leave or hovering another entity, across LOD changes", () => {
+  it("keeps pinned reach colours after pointer leave or hovering another entity, across group expansion", () => {
     const layout = graphLayout(matrix(5));
     const edges = [{ from: "c0", to: "c1", weight: 1 }, { from: "c1", to: "c2", weight: 1 }];
-    const detailed = graphLevel(layout, layout.maxDepth, edges);
+    const detailed = graphLevel(layout, graphInitialExpanded(layout, layout.maxDepth), edges);
     const anchor = detailed.cellMap.get("c0")!;
     const other = detailed.cellMap.get("c4")!;
     expect(graphReachAnchor(detailed, null, "c0")).toBe(anchor);
@@ -103,28 +150,29 @@ describe("graph level of detail", () => {
     const pinned = { id: anchor, fwd: reach(anchor, adj, "forward"), bwd: reach(anchor, adj, "backward") };
     expect(hoverCellPaint(detailed.cellMap.get("c2")!, pinned).fill).toBe(FWD);
     expect(hoverCellPaint(other, pinned).opacity).toBe(0.25);
-    const coarse = graphLevel(layout, 0, edges);
+    const coarse = graphLevel(layout, new Set(), edges);
     expect(graphReachAnchor(coarse, null, "c0")).toBe(coarse.cellMap.get("c0"));
     expect(graphReachAnchor(detailed, other, null)).toBe(other);
     expect(graphReachAnchor(detailed, null, null)).toBeNull();
     expect(graphReachAnchor(detailed, other, "missing")).toBeNull();
   });
 
-  it("has stable positions across zoom levels and culls offscreen nodes and links", () => {
+  it("has stable positions across expansion levels and culls offscreen nodes and links", () => {
     const layout = graphLayout(matrix(100));
-    const level = graphLevel(layout, layout.maxDepth, [{ from: "c0", to: "c99", weight: 1 }]);
+    const level = atDepth(layout, layout.maxDepth);
+    const withEdges = graphLevel(layout, level.expanded, [{ from: "c0", to: "c99", weight: 1 }]);
     const leaf = layout.leaves.get("c0")!;
     const box = { x: leaf.x + 1, y: leaf.y + 1, w: leaf.w - 2, h: leaf.h - 2 };
-    const frame = graphFrame(layout, level, box);
+    const frame = graphFrame(layout, withEdges, box);
     expect(frame.nodes).toEqual([leaf]);
     expect(frame.edges).toEqual([]);
-    expect(level.nodes.get(leaf.id)).toBe(leaf);
-    expect(graphFrame(layout, level, { x: -100, y: -100, w: 1, h: 1 }).nodes).toEqual([]);
+    expect(withEdges.nodes.get(leaf.id)).toBe(leaf);
+    expect(graphFrame(layout, withEdges, { x: -100, y: -100, w: 1, h: 1 }).nodes).toEqual([]);
   });
 
   it("bounds drawing for a 100,000-cell graph without losing access to its last cell", () => {
     const layout = graphLayout(matrix(100_000));
-    const level = graphLevel(layout, layout.maxDepth, []);
+    const level = atDepth(layout, layout.maxDepth);
     const full = graphFrame(layout, level, { x: 0, y: 0, w: layout.width, h: layout.height });
     expect(full.nodes).toHaveLength(GRAPH_NODE_LIMIT);
     expect(full.omittedNodes).toBe(100_000 - GRAPH_NODE_LIMIT);
@@ -140,7 +188,7 @@ describe("graph level of detail", () => {
     const edges = m.cells.flatMap((a) => m.cells.filter((b) => a !== b).map((b) => ({
       from: a.id, to: b.id, weight: 1,
     })));
-    const frame = graphFrame(layout, graphLevel(layout, layout.maxDepth, edges), {
+    const frame = graphFrame(layout, graphLevel(layout, graphInitialExpanded(layout, layout.maxDepth), edges), {
       x: 0, y: 0, w: layout.width, h: layout.height,
     });
     expect(frame.edges).toHaveLength(GRAPH_EDGE_LIMIT);
@@ -150,22 +198,22 @@ describe("graph level of detail", () => {
   it("handles an empty analysis", () => {
     const layout = graphLayout(matrix(0));
     expect(graphBudgetDepth(layout, 2000)).toBe(0);
-    expect(graphFrame(layout, graphLevel(layout, 0, []), { x: 0, y: 0, w: 100, h: 100 }).nodes).toEqual([]);
+    expect(graphFrame(layout, graphLevel(layout, new Set(), []), { x: 0, y: 0, w: 100, h: 100 }).nodes).toEqual([]);
   });
 
   it("shows hundreds of nodes initially but bounds simulation for 100,000 symbols", () => {
     const layout = graphLayout(matrix(100_000));
     const depth = graphBudgetDepth(layout, 2000);
     expect(layout.levelCounts[depth]).toBeGreaterThanOrEqual(1000);
-    expect(graphLevel(layout, depth, []).nodes.size).toBeLessThanOrEqual(2000);
-    expect(graphLevel(layout, graphBudgetDepth(layout, 10_000), []).nodes.size).toBeLessThanOrEqual(10_000);
+    expect(atDepth(layout, depth).nodes.size).toBeLessThanOrEqual(2000);
+    expect(atDepth(layout, graphBudgetDepth(layout, 10_000)).nodes.size).toBeLessThanOrEqual(10_000);
   });
 
   it("coarsens at the force positions without moving detailed symbols", () => {
     const layout = graphLayout(matrix(4));
-    const basis = graphLevel(layout, layout.maxDepth, []);
+    const basis = atDepth(layout, layout.maxDepth);
     const points = new Map([...basis.nodes.keys()].map((id, i) => [id, { x: i * 100, y: 0 }]));
-    const coarse = positionGraph(layout, basis, graphLevel(layout, 0, []), points);
+    const coarse = positionGraph(layout, basis, graphLevel(layout, new Set(), []), points);
     const root = [...coarse.nodes.values()][0];
     expect(root.x + root.w / 2).toBe(150);
     const detailed = positionGraph(layout, basis, basis, points);
@@ -177,9 +225,9 @@ describe("graph level of detail", () => {
 
   it("reveals every symbol beyond the simulation budget, including the last of 100,000", () => {
     const layout = graphLayout(matrix(100_000));
-    const basis = graphLevel(layout, graphBudgetDepth(layout, 2000), []);
+    const basis = atDepth(layout, graphBudgetDepth(layout, 2000));
     const points = new Map([...basis.nodes.keys()].map((id, i) => [id, graphSeed(i)]));
-    const all = graphLevel(layout, layout.maxDepth, []);
+    const all = atDepth(layout, layout.maxDepth);
     const detailed = positionGraph(layout, basis, all, points);
     expect(detailed.nodes.size).toBe(100_000);
     const last = layout.leaves.get("c99999")!;
@@ -196,7 +244,7 @@ describe("graph level of detail", () => {
     m.layers = m.cells.map((c, order) => ({ id: c.id, label: c.id, order }));
     m.cells = m.cells.map((c) => ({ ...c, layer: c.id }));
     const layout = graphLayout(m);
-    const level = graphLevel(layout, graphBudgetDepth(layout, 2000), []);
+    const level = atDepth(layout, graphBudgetDepth(layout, 2000));
     expect(level.nodes.size).toBeLessThanOrEqual(2000);
     expect(level.cellMap.size).toBe(10_000);
     expect(layout.leaves.has("c9999")).toBe(true);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Impact, Matrix, SymbolGraph } from "./api";
 import { cellGraphMatrix, matrixColours, symbolImpact, symbolMatrix } from "./graphdata";
+import { graphDefaultExpanded, graphLayout, graphLevel } from "./graphlayout";
 
 const matrix: Matrix = {
   project: "p", language: "java",
@@ -17,7 +18,7 @@ const matrix: Matrix = {
 const graph: SymbolGraph = {
   symbols: [
     { id: "A", name: "Controller", kind: "class", file: "A.java", line: 1, cell: "ui:orders" },
-    { id: "A.m", name: "submit", kind: "method", file: "A.java", line: 2, cell: "ui:orders" },
+    { id: "A#submit(1)", name: "submit", kind: "method", file: "A.java", line: 2, cell: "ui:orders" },
     { id: "B", name: "Service", kind: "class", file: "B.java", line: 1, cell: "core:orders" },
   ],
   edges: [{ from: 1, targets: [[2, 3]] }],
@@ -27,10 +28,19 @@ const graph: SymbolGraph = {
 describe("symbol graph projection", () => {
   it("renders real symbols including members, without inventing cell-level dependencies", () => {
     const projected = symbolMatrix(matrix, graph);
-    expect(projected.cells.map((c) => c.id)).toEqual(["A", "A.m", "B"]);
+    expect(projected.cells.map((c) => c.id)).toEqual(["A", "A#submit(1)", "B"]);
     expect(projected.cells[1].layer).toBe("ui:orders");
-    expect(projected.edges).toEqual([{ from: "A.m", to: "B", weight: 3 }]);
+    expect(projected.edges).toEqual([{ from: "A#submit(1)", to: "B", weight: 3 }]);
     expect(projected.layers.map((l) => l.id)).toEqual(["ui:orders", "core:orders"]);
+    expect(projected.classMembers).toEqual(new Map([["A", ["A#submit(1)"]]]));
+
+    const layout = graphLayout(projected, projected.classMembers);
+    const defaultLevel = graphLevel(layout, graphDefaultExpanded(layout), projected.edges);
+    const classGroup = [...defaultLevel.nodes.values()].find((node) => node.classGroup)!;
+    expect(defaultLevel.nodes.has("cell/A#submit(1)")).toBe(false);
+    expect(defaultLevel.cellMap.get("A#submit(1)")).toBe(classGroup.id);
+    const open = graphLevel(layout, new Set([...defaultLevel.expanded, classGroup.id]), projected.edges);
+    expect(open.nodes.has("cell/A#submit(1)")).toBe(true);
   });
 
   it("uses the existing categorical palette with both matrix coordinates", () => {
@@ -45,10 +55,24 @@ describe("symbol graph projection", () => {
 
   it("groups by detected communities without changing symbol identity or matrix colours", () => {
     const projected = symbolMatrix(matrix, graph, new Uint32Array([0, 0, 1]));
-    expect(projected.cells.map((c) => c.id)).toEqual(["A", "A.m", "B"]);
+    expect(projected.cells.map((c) => c.id)).toEqual(["A", "A#submit(1)", "B"]);
     expect(projected.cells[0].layer).toBe(projected.cells[1].layer);
     expect(projected.cells[0].layer).not.toBe(projected.cells[2].layer);
-    expect(projected.edges).toEqual([{ from: "A.m", to: "B", weight: 3 }]);
+    expect(projected.edges).toEqual([{ from: "A#submit(1)", to: "B", weight: 3 }]);
+  });
+
+  it("recognizes TypeScript class members by their generated symbol ids", () => {
+    const graph: SymbolGraph = {
+      symbols: [
+        { id: "src/button.ts#Button", name: "Button", kind: "class", file: "src/button.ts", line: 1, cell: "ui:orders" },
+        { id: "src/button.ts#Button.render", name: "render", kind: "method", file: "src/button.ts", line: 2, cell: "ui:orders" },
+        { id: "src/button.ts#Button.label", name: "label", kind: "field", file: "src/button.ts", line: 3, cell: "ui:orders" },
+      ],
+      edges: [], total_symbols: 3, total_edges: 0,
+    };
+    expect(symbolMatrix(matrix, graph).classMembers).toEqual(new Map([
+      ["src/button.ts#Button", ["src/button.ts#Button.render", "src/button.ts#Button.label"]],
+    ]));
   });
 
   it("maps overlays by exact symbol id rather than colouring every symbol of a changed cell", () => {
@@ -61,7 +85,7 @@ describe("symbol graph projection", () => {
     expect(symbolImpact(impact).impacted_cells).toEqual([{ id: "B", distance: 1 }]);
   });
 
-  it("keeps applications separate in LOD even when a community spans frontend and backend", () => {
+  it("keeps applications separate in the group hierarchy even when a community spans frontend and backend", () => {
     const multi = { ...matrix, projects: [
       { name: "front", root: "/front", language: "typescript" as const },
       { name: "front-api", root: "/back", language: "java" as const },

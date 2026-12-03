@@ -14,7 +14,8 @@
   import { FORCE_LINK_LIMIT, type ForceRequest, type ForceResult } from "../../graphforce";
   import { GRAPH_STYLES, graphColours, graphDragPins, graphSelectedLeaves, updateGraph } from "../../graphcytoscape";
   import {
-    graphBounds, graphBudgetDepth, graphFrame, graphLayout, graphLevel, graphReachAnchor,
+    graphBounds, graphBudgetDepth, graphCollapseTarget, graphDefaultExpanded, graphFrame, graphInitialExpanded,
+    graphLayout, graphLevel, graphReachAnchor,
     graphSeed, graphSelection, positionGraph, type GraphNode, type GraphPoint,
   } from "../../graphlayout";
   import { hitOpacity, hitsTitle, overlayViews } from "../../multioverlay";
@@ -29,7 +30,6 @@
   let rendererError = $state("");
   let syncing = false;
   let gesture = $state(false);
-  let heldDepth = $state<number | null>(null);
   let width = $state(1);
   let height = $state(1);
   let limit = $state<number | null>(2000);
@@ -46,6 +46,7 @@
   let running = $state(false);
   let reset = $state(0);
   let hover = $state<string | null>(null);
+  let focusedId = $state<string | null>(null);
   let colourPin = $state.raw<{ layout: ReturnType<typeof graphLayout>; cell: string } | null>(null);
   let picked = $state<string | null>(null);
   let nodeSelection = $state.raw<{
@@ -55,14 +56,18 @@
   let camera = $state.raw<{ layout: ReturnType<typeof graphLayout>; box: ViewBox; fitWidth: number } | null>(null);
   let coordinates = $state.raw<{ basis: ReturnType<typeof graphLevel>; points: Map<string, GraphPoint> } | null>(null);
   let pinned = $state.raw<{ layout: ReturnType<typeof graphLayout>; points: Map<string, GraphPoint> } | null>(null);
+  let expansion = $state.raw<{ layout: ReturnType<typeof graphLayout>; ids: ReadonlySet<string> } | null>(null);
   let worker: Worker | null = null;
   const raw = $derived(loaded?.matrix === matrix ? loaded.graph : null);
   const partition = $derived(communities?.graph === raw ? communities.result.membership : undefined);
   const source = $derived(raw ? symbolMatrix(matrix, raw, partition) : cellGraphMatrix(matrix));
-  const layout = $derived(graphLayout(source));
+  const layout = $derived(graphLayout(source, source.classMembers));
   const edges = $derived(visibleEdges(source.edges, source.httpEdges, lens.display.showHttp, source.rpcEdges, lens.display.showRpc));
   const basisDepth = $derived(graphBudgetDepth(layout, Math.min(limit ?? 2000, 10_000)));
-  const basis = $derived(graphLevel(layout, basisDepth, edges));
+  const basisExpanded = $derived(graphInitialExpanded(layout, basisDepth));
+  const defaultExpanded = $derived(raw ? graphDefaultExpanded(layout) : basisExpanded);
+  const expanded = $derived(expansion?.layout === layout ? expansion.ids : defaultExpanded);
+  const basis = $derived(graphLevel(layout, basisExpanded, edges));
   const seeds = $derived(new Map([...basis.nodes.keys()].map((id, i) => [id, graphSeed(i)])));
   const points = $derived.by(() => {
     const points = new Map(coordinates?.basis === basis ? coordinates.points : seeds);
@@ -76,10 +81,7 @@
     return { ...b, x: b.x + bounds.x, y: b.y + bounds.y };
   });
   const box = $derived(camera?.layout === layout ? camera.box : fitted);
-  // Full chosen detail at fit; zooming out progressively merges back to matrix cells.
-  const depth = $derived(heldDepth ?? Math.min(layout.maxDepth, Math.max(0,
-    basisDepth + Math.floor(2 * Math.log2((camera?.layout === layout ? camera.fitWidth : fitted.w) / box.w) + 0.5))));
-  const level0 = $derived(depth === basisDepth ? basis : graphLevel(layout, depth, edges));
+  const level0 = $derived(graphLevel(layout, expanded, edges));
   const level = $derived(positionGraph(layout, basis, level0, points));
   const frame = $derived(graphFrame(layout, level, box));
   const adj = $derived(adjacency([...level0.outgoing.values()].flat()));
@@ -88,6 +90,8 @@
   const hoverReach = $derived(!impactOnly && reachAnchor
     ? { id: reachAnchor, fwd: reach(reachAnchor, adj, "forward"), bwd: reach(reachAnchor, adj, "backward") } : null);
   const focused = $derived(frame.nodes.find((n) => n.id === hover));
+  const actionNode = $derived(frame.nodes.find((n) => n.id === focusedId) ?? focused);
+  const collapseTarget = $derived(graphCollapseTarget(actionNode, expanded));
   const symbols = $derived(new Map((raw?.symbols ?? []).map((s) => [s.id, s])));
   const hoveredSymbol = $derived(focused?.cell ? symbols.get(focused.cell.id) : undefined);
   const focusedTitle = $derived(hoveredSymbol
@@ -266,16 +270,20 @@
     actions.selectCell(cell ? { ...cell, label: cell.domain, members: [cell.id] } : null);
     nodeSelection = { layout, ids, shared: selection.selected };
   }
-  function expand(node: GraphNode | undefined) {
-    if (!node || node.cell) return;
-    const zoom = (renderer?.zoom() ?? 1) * 1.5;
-    renderer?.viewport({ zoom, pan: {
-      x: width / 2 - (node.x + node.w / 2) * zoom,
-      y: height / 2 - (node.y + node.h / 2) * zoom,
-    } });
+  function expandGroup(node: GraphNode | undefined) {
+    if (!node || node.cell || expanded.has(node.id)) return;
+    expansion = { layout, ids: new Set(expanded).add(node.id) };
+    hover = focusedId = node.children[0]?.id ?? null;
+  }
+  function collapseGroup() {
+    if (!collapseTarget) return;
+    const ids = new Set(expanded);
+    ids.delete(collapseTarget);
+    expansion = { layout, ids };
+    hover = focusedId = collapseTarget;
   }
   function toggleColourPin(node: GraphNode | undefined) {
-    if (!node?.cell) { expand(node); return; }
+    if (!node?.cell) return;
     colourPin = pinnedColourCell === node.cell.id ? null : { layout, cell: node.cell.id };
   }
 
@@ -321,16 +329,20 @@
       const tapped = event.target === cy ? null : event.target.id();
       doubleTapNode = !additive && tapped === previousTap ? tapped : null;
       previousTap = tapped;
+      focusedId = tapped;
       replaceSelection = !additive;
       anchor = event.target === cy ? undefined : level.nodes.get(event.target.id())?.cell?.id;
       syncSelection();
     });
     cy.on("select unselect", "node", syncSelection);
     cy.on("tapstart", () => container.focus({ preventScroll: true }));
-    cy.on("mouseover", "node", (event) => { hover = event.target.id(); });
+    cy.on("mouseover", "node", (event) => { hover = focusedId = event.target.id(); });
     cy.on("mouseout", "node", () => { hover = null; });
     cy.on("dbltap", "node", (event) => {
-      if (doubleTapNode === event.target.id()) toggleColourPin(level.nodes.get(event.target.id()));
+      if (doubleTapNode !== event.target.id()) return;
+      const node = level.nodes.get(event.target.id());
+      if (node?.cell) toggleColourPin(node);
+      else expandGroup(node);
     });
     cy.on("viewport", () => {
       if (syncing) return;
@@ -339,7 +351,6 @@
     });
     cy.on("grabon", () => {
       move(box);
-      heldDepth = depth;
       gesture = true;
       dragged = false;
       const displayed = new Map(points);
@@ -368,15 +379,13 @@
       }
       starts.clear();
       gesture = false;
-      heldDepth = null;
     });
-    cy.on("boxstart", () => { move(box); heldDepth = depth; gesture = true; });
+    cy.on("boxstart", () => { move(box); gesture = true; });
     cy.on("boxend", () => {
       queueMicrotask(() => {
         if (disposed) return;
         syncSelection();
         gesture = false;
-        heldDepth = null;
       });
     });
     const observer = new ResizeObserver(([entry]) => {
@@ -426,7 +435,7 @@
           const highlight = node.cell?.id === data.picked || data.selected.has(node.id) || data.hover === node.id;
           return {
             group: "nodes", data: {
-              id: node.id, label: node.cell?.label ?? `${node.label} (${node.count})`,
+              id: node.id, label: node.cell?.label ?? `+ ${node.label} (${node.count})`,
               width: Math.max(8, Math.min(180, node.w * data.width / data.box.w * 0.85)) * data.box.w / data.width,
               height: Math.max(8, Math.min(60, node.h * data.width / data.box.w * 0.85)) * data.box.w / data.width,
               fill: rgb(stateToken ?? paint?.token ?? "--band-fill"), opacity: statePaint.opacity,
@@ -471,10 +480,11 @@
     if (keys.includes(event.key)) {
       const direction = keys.indexOf(event.key) < 2 ? 1 : -1;
       const at = frame.nodes.findIndex((n) => n.id === hover);
-      hover = frame.nodes[(at + direction + frame.nodes.length) % frame.nodes.length]?.id ?? null;
-    } else if (event.key === "Enter") activate(focused, event.shiftKey);
-    else if (event.key === "p") toggleColourPin(focused);
-    else if (event.key === " ") expand(focused);
+      hover = focusedId = frame.nodes[(at + direction + frame.nodes.length) % frame.nodes.length]?.id ?? null;
+    } else if (event.key === "Enter") activate(actionNode, event.shiftKey);
+    else if (event.key === "p") toggleColourPin(actionNode);
+    else if (event.key === " ") expandGroup(actionNode);
+    else if (event.key === "Backspace") collapseGroup();
     else if (event.key === "+" || event.key === "=") zoomIn();
     else if (event.key === "-") zoomOut();
     else if (event.key === "0") fitView();
@@ -517,6 +527,11 @@
       </select>
     </label>
     <Button size="sm" variant="outline" class="h-6 px-2 text-xs" onclick={resetLayout}>Reset layout</Button>
+    <Button size="sm" variant="outline" class="h-6 px-2 text-xs"
+      disabled={!actionNode || !!actionNode.cell || expanded.has(actionNode?.id ?? "")}
+      onclick={() => expandGroup(actionNode)}>Expand</Button>
+    <Button size="sm" variant="outline" class="h-6 px-2 text-xs"
+      disabled={!collapseTarget} onclick={collapseGroup}>Collapse class</Button>
     <Toggle
       variant="outline"
       size="sm"
@@ -561,10 +576,11 @@
       <div>Drag node to pin · drag background to pan · scroll to zoom</div>
       <div>Shift-click to toggle · Shift-drag to box-select · drag selected nodes to move them</div>
       {#if chosen?.size}<div role="status">{chosen.size} {raw ? "symbol" : "cell"}{chosen.size === 1 ? "" : "s"} selected · Escape clears selection</div>{/if}
-      <div>Double-click entity to {pinnedColourCell !== null ? "change or release colour pin" : "pin reach colours"}</div>
+      <div>Classes start collapsed. Double-click or press Space to show their methods and fields; Backspace collapses the class again</div>
+      <div>Double-click a symbol to {pinnedColourCell !== null ? "change or release colour pin" : "pin reach colours"}</div>
       <div>{impactOnly ? "Colour: changed symbols / impact distance (1-5+)" : "Colour: matrix cell · existing category palette"}</div>
       <div>Layout: {GRAVITY_MODES.find((m) => m.id === layoutMode)?.label} · {applicationCount} application{applicationCount === 1 ? "" : "s"}</div>
-      {#if communities?.graph === raw}<div>{communities.result.count} Louvain communities · zoom out to group, in for symbols</div>{/if}
+      {#if communities?.graph === raw}<div>{communities.result.count} Louvain communities · expand groups to inspect symbols</div>{/if}
       {#if raw && (raw.total_symbols > raw.symbols.length || raw.total_edges > raw.edges.reduce((n, e) => n + e.targets.length, 0))}
         <div>Loaded {raw.symbols.length}/{raw.total_symbols} symbols; {raw.edges.reduce((n, e) => n + e.targets.length, 0)}/{raw.total_edges} dependencies. Raise the symbol limit for more detail.</div>
       {/if}
@@ -581,10 +597,11 @@
       </div>
     {/if}
     <p id={helpId} class="sr-only">
-      Arrow keys browse visible nodes; Enter selects a symbol and its matrix cell. Space expands a group.
+      Arrow keys browse visible nodes; Enter selects a symbol and its matrix cell. Space expands a class to show its members.
+      Backspace collapses the class containing the selected member; the toolbar provides Expand and Collapse class controls.
       Shift-click or Shift-Enter toggles nodes in a group selection. Drag a selected node to move the group.
       Shift-drag the background to draw a selection rectangle and add enclosed visible nodes.
-      Double-click an entity or press P to pin its reach colours; repeat to unpin.
+      Double-click a class to show its members. Double-click a symbol or press P to pin its reach colours; repeat to unpin.
       Plus and minus zoom. W A S D pan; 0 fits the graph; Escape clears selection and the colour pin.
       Drag nodes to move and pin them; Reset layout releases pins. Only links between visible nodes are drawn.
     </p>

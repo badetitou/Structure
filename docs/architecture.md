@@ -154,13 +154,18 @@ et snapshot vérifiés, vers une réponse bornée et des totaux explicites ; l'o
 explicite `all` retire les limites de symboles et d'arêtes.
 Le rendu Canvas de Cytoscape.js et le worker de placement `d3-force` restent côté UI.
 Cytoscape gère la caméra, la sélection multiple et rectangulaire et le déplacement
-des groupes ; la hiérarchie LOD et les épingles restent indépendantes du moteur de rendu.
+des groupes ; l'expansion/repliage explicite de la hiérarchie et les épingles restent
+indépendants du moteur de rendu. Le zoom ne change pas le niveau de détail : un groupe
+s'ouvre au double-clic ou avec Espace, et son parent se replie avec Backspace. Dans la
+vue des symboles, les classes, interfaces et enums sont visibles dès le départ, avec
+leurs méthodes, constructeurs et champs repliés sous leur type ; leur ouverture révèle
+directement tous leurs membres.
 Les communautés Louvain pondérées et dirigées sont calculées dans un worker séparé
 (`graphology-communities-louvain`) sur tout le graphe chargé. Le placement utilise
 Barnes-Hut, sans comparaison de toutes les paires ; déplacer un nœud l'épingle,
 déplacer le fond déplace la caméra. Un front de communautés borné est simulé ;
-le zoom révèle tous ses symboles autour de ces ancres sans les tronquer au
-budget de simulation. Le mode « All » charge tous les symboles placés et leurs
+les groupes ouverts au-delà de ce front sont placés autour de ces ancres sans
+relancer la simulation. Le mode « All » charge tous les symboles placés et leurs
 dépendances ; les limites de rendu restent explicites.
 Les backends sans ce contrat gardent une vue des cellules,
 explicitement annoncée.

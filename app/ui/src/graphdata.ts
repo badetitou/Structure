@@ -1,9 +1,12 @@
 import type { Impact, Matrix, SymbolGraph } from "./api";
 import { graphApplication, symbolGravityGroups, type GravityGroup } from "./graphgravity";
 
-export type GraphProjection = Matrix & { gravityGroups: ReadonlyMap<string, GravityGroup> };
+export type GraphProjection = Matrix & {
+  gravityGroups: ReadonlyMap<string, GravityGroup>;
+  classMembers: ReadonlyMap<string, readonly string[]>;
+};
 
-/** Reuse the LOD hierarchy with one leaf per real symbol, rooted in its matrix cell. */
+/** Reuse the expand/collapse hierarchy with one leaf per real symbol, rooted in its matrix cell. */
 export function symbolMatrix(matrix: Matrix, graph: SymbolGraph, communities?: Uint32Array): GraphProjection {
   const layerLabels = new Map(matrix.layers.map((l) => [l.id, l.label]));
   const occupied = new Set(graph.symbols.map((s) => s.cell));
@@ -15,6 +18,19 @@ export function symbolMatrix(matrix: Matrix, graph: SymbolGraph, communities?: U
     });
   });
   const gravityGroups = symbolGravityGroups(matrix, graph, communities);
+  const classes = new Set(graph.symbols
+    .filter((symbol) => symbol.kind === "class" || symbol.kind === "interface" || symbol.kind === "enum")
+    .map((symbol) => symbol.id));
+  const classMembers = new Map<string, string[]>();
+  for (const symbol of graph.symbols) {
+    if (symbol.kind !== "method" && symbol.kind !== "constructor" && symbol.kind !== "field") continue;
+    const hash = symbol.id.lastIndexOf("#");
+    const javaClass = hash < 0 ? "" : symbol.id.slice(0, hash);
+    const memberDot = symbol.id.indexOf(".", hash + 1);
+    const typeScriptClass = memberDot < 0 ? "" : symbol.id.slice(0, memberDot);
+    const owner = classes.has(javaClass) ? javaClass : classes.has(typeScriptClass) ? typeScriptClass : null;
+    if (owner) classMembers.set(owner, [...(classMembers.get(owner) ?? []), symbol.id]);
+  }
   const groupOf = (index: number) => {
     const symbol = graph.symbols[index];
     if (!communities) return symbol.cell;
@@ -33,6 +49,7 @@ export function symbolMatrix(matrix: Matrix, graph: SymbolGraph, communities?: U
   return {
     ...matrix,
     gravityGroups,
+    classMembers,
     layers: communities ? [...groups].map(([id, label], order) => ({ id, label, order })) :
       matrix.cells.filter((c) => occupied.has(c.id)).map((cell, order) => ({
       id: cell.id,
@@ -45,12 +62,12 @@ export function symbolMatrix(matrix: Matrix, graph: SymbolGraph, communities?: U
   };
 }
 
-/** Keep application boundaries in the fallback cell graph's LOD hierarchy too. */
+/** Keep application boundaries in the fallback cell graph's group hierarchy too. */
 export function cellGraphMatrix(matrix: Matrix): GraphProjection {
   const gravityGroups = new Map(matrix.cells.map((c) => [c.id, {
     application: graphApplication(matrix, c.domain), community: null,
   }]));
-  if (!matrix.projects || matrix.projects.length <= 1) return { ...matrix, gravityGroups };
+  if (!matrix.projects || matrix.projects.length <= 1) return { ...matrix, gravityGroups, classMembers: new Map() };
   const layers = new Map<string, string>();
   const names = new Map(matrix.layers.map((l) => [l.id, l.label]));
   const cells = matrix.cells.map((c) => {
@@ -59,7 +76,10 @@ export function cellGraphMatrix(matrix: Matrix): GraphProjection {
     layers.set(layer, `${application} / ${names.get(c.layer) ?? c.layer}`);
     return { ...c, layer };
   });
-  return { ...matrix, gravityGroups, cells, layers: [...layers].map(([id, label], order) => ({ id, label, order })) };
+  return {
+    ...matrix, gravityGroups, cells, layers: [...layers].map(([id, label], order) => ({ id, label, order })),
+    classMembers: new Map(),
+  };
 }
 
 /** On a symbol graph overlays refer to symbol ids, not to the matrix's quotient cells. */
