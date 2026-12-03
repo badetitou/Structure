@@ -11,14 +11,14 @@
   import { cellGraphMatrix, matrixColours, symbolImpact, symbolMatrix } from "../../graphdata";
   import { GRAVITY_MODES, graphGravity, type GravityMode } from "../../graphgravity";
   import {
-    BAND_HEIGHT, edgeLook, edgeRole, layerConformance, layerRanks, nodeLayers, type EdgeMode,
+    BAND_MAX, BAND_MIN, clampBand, edgeLook, edgeRole, layerConformance, layerRanks, nodeLayers, type EdgeMode,
   } from "../../graphlayers";
   import { communityHulls } from "../../graphhulls";
   import type { CommunityResult } from "../../graphcommunities";
   import { FORCE_LINK_LIMIT, type ForceRequest, type ForceResult } from "../../graphforce";
   import { GRAPH_STYLES, graphColours, graphDragPins, graphSelectedLeaves, updateGraph } from "../../graphcytoscape";
   import {
-    graphBounds, graphBudgetDepth, graphCollapseTarget, graphDefaultExpanded, graphFrame, graphInitialExpanded,
+    graphBounds, graphBudgetDepth, graphCollapseAll, graphCollapseTargets, graphDefaultExpanded, graphExpandTargets, graphFrame, graphInitialExpanded,
     graphLayout, graphLevel, graphReachAnchor,
     graphSeed, graphSelection, positionGraph, type GraphNode, type GraphPoint,
   } from "../../graphlayout";
@@ -41,6 +41,8 @@
   let layoutMode = $state<GravityMode>("layers");
   let edgeMode = $state<EdgeMode>("focus");
   let showHulls = $state(true);
+  /** Row height while a drag or the slider is held: only the bands preview it, nothing is re-laid out yet. */
+  let previewHeight = $state<number | null>(null);
   let legendOpen = $state(false);
   let retry = $state(0);
   let loaded = $state.raw<{ matrix: Matrix; graph: SymbolGraph } | null>(null);
@@ -98,7 +100,6 @@
     ? { id: reachAnchor, fwd: reach(reachAnchor, adj, "forward"), bwd: reach(reachAnchor, adj, "backward") } : null);
   const focused = $derived(frame.nodes.find((n) => n.id === hover));
   const actionNode = $derived(frame.nodes.find((n) => n.id === focusedId) ?? focused);
-  const collapseTarget = $derived(graphCollapseTarget(actionNode, expanded));
   const symbols = $derived(new Map((raw?.symbols ?? []).map((s) => [s.id, s])));
   const hoveredSymbol = $derived(focused?.cell ? symbols.get(focused.cell.id) : undefined);
   const focusedTitle = $derived(hoveredSymbol
@@ -129,7 +130,16 @@
     edges: matrix.edges, httpEdges: matrix.httpEdges, rpcEdges: matrix.rpcEdges,
     cellMap: new Map(matrix.cells.map((c) => [c.id, c.id])),
   });
+  /** Classes to collapse: those of every selected entity, else the one under the cursor or focus. */
+  const collapseTargets = $derived(graphCollapseTargets(
+    selected.size ? [...selected].map((id) => level.nodes.get(id)) : [actionNode], expanded));
+  /** Groups to open: the collapsed groups of the selection, else the one under the cursor or focus. */
+  const expandTargets = $derived(graphExpandTargets(
+    selected.size ? [...selected].map((id) => level.nodes.get(id)) : [actionNode], expanded));
+  const everyClassCollapsed = $derived(graphCollapseAll(layout, expanded).size === expanded.size);
   const pinCount = $derived(pinned?.layout === layout ? pinned.points.size : 0);
+  const bandHeight = $derived(lens.display.graphRowHeight);
+  const shownHeight = $derived(previewHeight ?? bandHeight);
   const ranks = $derived(layerRanks(matrix, raw));
   const layered = $derived(layoutMode === "layers" || layoutMode === "layers-communities");
   const nodeRank = $derived(nodeLayers(level0, ranks.leaves));
@@ -138,6 +148,18 @@
   const forceEdges = $derived([...basis.outgoing.values()].flat());
   const applicationCount = $derived(new Set([...source.gravityGroups.values()].map((g) => g.application)).size);
 
+  let appliedHeight = lens.display.graphRowHeight;
+  $effect(() => {
+    // A new row height (toolbar, settings or drag) moves every row: pins and camera no longer fit.
+    const height = bandHeight;
+    untrack(() => {
+      if (height === appliedHeight) return;
+      appliedHeight = height;
+      pinned = null;
+      coordinates = null;
+      camera = null;
+    });
+  });
   $effect(() => {
     const graph = raw;
     if (!graph) return;
@@ -201,7 +223,7 @@
     const current = basis;
     if (raw && !partition && !communityError) { running = false; return; }
     const initial = seeds;
-    const targets = graphGravity(layoutMode, source.gravityGroups, current, ranks.leaves);
+    const targets = graphGravity(layoutMode, source.gravityGroups, current, ranks.leaves, bandHeight);
     const links = forceEdges.slice(0, FORCE_LINK_LIMIT).map((e) => ({ source: e.from, target: e.to, weight: e.weight }));
     void reset;
     // Pins persist through zoom, but belong to this dataset and simulation frontier.
@@ -253,6 +275,41 @@
     };
   });
 
+  function commitRowHeight(height: number) {
+    previewHeight = null;
+    actions.setGraphRowHeight(height);
+  }
+  /** Drag a row border: the border follows the pointer, every row takes the matching height. */
+  function dragBorder(event: PointerEvent, rank: number) {
+    const handle = event.currentTarget as HTMLElement;
+    const startY = event.clientY, start = bandHeight, scale = box.w / width;
+    handle.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    const heightAt = (e: PointerEvent) => clampBand(((rank + 0.5) * start + (e.clientY - startY) * scale) / (rank + 0.5));
+    const onMove = (e: PointerEvent) => { previewHeight = heightAt(e); };
+    const done = (e: PointerEvent) => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", done);
+      handle.removeEventListener("pointercancel", cancel);
+      commitRowHeight(heightAt(e));
+    };
+    const cancel = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", done);
+      handle.removeEventListener("pointercancel", cancel);
+      previewHeight = null;
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", done);
+    handle.addEventListener("pointercancel", cancel);
+  }
+  function borderKey(event: KeyboardEvent) {
+    const step = event.key === "ArrowDown" ? 20 : event.key === "ArrowUp" ? -20 : 0;
+    if (!step) return;
+    event.preventDefault();
+    event.stopPropagation();
+    actions.setGraphRowHeight(bandHeight + step);
+  }
   function move(next: ViewBox) {
     camera = { layout, box: next, fitWidth: camera?.layout === layout ? camera.fitWidth : fitted.w };
   }
@@ -282,17 +339,25 @@
     actions.selectCell(cell ? { ...cell, label: cell.domain, members: [cell.id] } : null);
     nodeSelection = { layout, ids, shared: selection.selected };
   }
-  function expandGroup(node: GraphNode | undefined) {
-    if (!node || node.cell || expanded.has(node.id)) return;
-    expansion = { layout, ids: new Set(expanded).add(node.id) };
-    hover = focusedId = node.children[0]?.id ?? null;
+  function expandGroups(targets: ReadonlySet<string> = expandTargets) {
+    if (!targets.size) return;
+    expansion = { layout, ids: new Set([...expanded, ...targets]) };
+    const first = level.nodes.get(targets.values().next().value ?? "");
+    hover = focusedId = first?.children[0]?.id ?? null;
   }
-  function collapseGroup() {
-    if (!collapseTarget) return;
+  function expandGroup(node: GraphNode | undefined) {
+    expandGroups(graphExpandTargets([node], expanded));
+  }
+  function collapseGroup(targets: ReadonlySet<string> = collapseTargets) {
+    if (!targets.size) return;
     const ids = new Set(expanded);
-    ids.delete(collapseTarget);
+    for (const id of targets) ids.delete(id);
     expansion = { layout, ids };
-    hover = focusedId = collapseTarget;
+    hover = focusedId = targets.values().next().value ?? null;
+  }
+  function collapseEveryClass() {
+    expansion = { layout, ids: graphCollapseAll(layout, expanded) };
+    hover = focusedId = null;
   }
   function toggleColourPin(node: GraphNode | undefined) {
     if (!node?.cell) return;
@@ -355,6 +420,12 @@
       const node = level.nodes.get(event.target.id());
       if (node?.cell) toggleColourPin(node);
       else expandGroup(node);
+    });
+    // Right-click collapses the class of the entity, or of every selected entity when it is one of them.
+    cy.on("cxttap", "node", (event) => {
+      const id: string = event.target.id();
+      const nodes = selected.has(id) ? [...selected].map((i) => level.nodes.get(i)) : [level.nodes.get(id)];
+      collapseGroup(graphCollapseTargets(nodes, expanded));
     });
     cy.on("viewport", () => {
       if (syncing) return;
@@ -502,7 +573,7 @@
       hover = focusedId = frame.nodes[(at + direction + frame.nodes.length) % frame.nodes.length]?.id ?? null;
     } else if (event.key === "Enter") activate(actionNode, event.shiftKey);
     else if (event.key === "p") toggleColourPin(actionNode);
-    else if (event.key === " ") expandGroup(actionNode);
+    else if (event.key === " ") expandGroups();
     else if (event.key === "Backspace") collapseGroup();
     else if (event.key === "+" || event.key === "=") zoomIn();
     else if (event.key === "-") zoomOut();
@@ -545,6 +616,15 @@
         <option value="all">All dependencies</option>
       </select>
     </label>
+    {#if layered}
+      <label class="flex items-center gap-1" title="Vertical space given to each layer row">
+        Row height
+        <input type="range" aria-label="Layer row height" min={BAND_MIN} max={BAND_MAX} step="20"
+          value={shownHeight} class="w-24"
+          oninput={(e) => { previewHeight = Number(e.currentTarget.value); }}
+          onchange={(e) => commitRowHeight(Number(e.currentTarget.value))} />
+      </label>
+    {/if}
     <Toggle variant="outline" size="sm" class="h-6 px-2 text-xs" aria-label="Show community regions"
       title="Draw a region around each Louvain community" pressed={showHulls} disabled={!partition}
       onPressedChange={(on) => { showHulls = on; }}>Communities</Toggle>
@@ -560,10 +640,14 @@
     </label>
     <Button size="sm" variant="outline" class="h-6 px-2 text-xs" onclick={resetLayout}>Reset layout</Button>
     <Button size="sm" variant="outline" class="h-6 px-2 text-xs"
-      disabled={!actionNode || !!actionNode.cell || expanded.has(actionNode?.id ?? "")}
-      onclick={() => expandGroup(actionNode)}>Expand</Button>
+      title="Show the members of the selected groups (or of the focused one). Double-click or Space does the same."
+      disabled={!expandTargets.size} onclick={() => expandGroups()}>Expand{expandTargets.size > 1 ? ` ${expandTargets.size} groups` : ""}</Button>
     <Button size="sm" variant="outline" class="h-6 px-2 text-xs"
-      disabled={!collapseTarget} onclick={collapseGroup}>Collapse class</Button>
+      title="Collapse the classes of the selected entities (or of the focused one). Right-click an entity does the same."
+      disabled={!collapseTargets.size} onclick={() => collapseGroup()}>Collapse{collapseTargets.size > 1 ? ` ${collapseTargets.size} classes` : " class"}</Button>
+    <Button size="sm" variant="outline" class="h-6 px-2 text-xs"
+      title="Collapse every class"
+      disabled={everyClassCollapsed} onclick={collapseEveryClass}>Collapse all</Button>
     <Toggle
       variant="outline"
       size="sm"
@@ -589,8 +673,8 @@
         viewBox="{box.x} {box.y} {box.w} {box.h}" preserveAspectRatio="none">
         {#if layered}
           {#each ranks.layers as layer (layer.id)}
-            {@const top = (layer.rank - 0.5) * BAND_HEIGHT}
-            <rect x={box.x} y={top} width={box.w} height={BAND_HEIGHT}
+            {@const top = (layer.rank - 0.5) * shownHeight}
+            <rect x={box.x} y={top} width={box.w} height={shownHeight}
               fill={rgb("--foreground")} fill-opacity={layer.rank % 2 ? 0.045 : 0.015} />
             <line x1={box.x} x2={box.x + box.w} y1={top} y2={top} stroke={rgb("--edge")} stroke-opacity="0.35"
               stroke-width={s} />
@@ -599,7 +683,7 @@
                 ? ` · ${conformance.backBy[layer.rank]} back-call${conformance.backBy[layer.rank] === 1 ? "" : "s"}` : ""}</text>
           {/each}
           {#each conformance.absent as rank (rank)}
-            {@const mid = (rank + 0.5) * BAND_HEIGHT}
+            {@const mid = (rank + 0.5) * shownHeight}
             <line x1={box.x + 24 * s} x2={box.x + 24 * s} y1={mid - 70 * s} y2={mid + 70 * s}
               stroke={rgb("--destructive")} stroke-width={2 * s} stroke-dasharray="{2 * s} {5 * s}" stroke-opacity="0.8" />
             <path d="M {box.x + 24 * s - 6 * s} {mid + 70 * s - 8 * s} L {box.x + 24 * s} {mid + 70 * s} L {box.x + 24 * s + 6 * s} {mid + 70 * s - 8 * s}"
@@ -630,7 +714,29 @@
         multiImpact?.hits.get(focused.id)) : "Drag nodes to pin; drag background to pan; scroll to zoom"}
       onpointerleave={() => { hover = null; }}
       onkeydown={keydown}
+      oncontextmenu={(e) => e.preventDefault()}
     ></div>
+    {#if layered && ranks.layers.length > 1}
+      {#each ranks.layers.slice(0, -1) as layer (layer.id)}
+        {@const y = ((layer.rank + 0.5) * shownHeight - box.y) * width / box.w}
+        {#if y > 0 && y < height}
+          <div
+            class="absolute right-0 left-0 z-10 h-2 -translate-y-1/2 cursor-row-resize hover:bg-ring/40 focus-visible:bg-ring/40 focus-visible:outline-none"
+            style:top="{y}px"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize layer rows (border below {layer.label})"
+            aria-valuemin={BAND_MIN}
+            aria-valuemax={BAND_MAX}
+            aria-valuenow={shownHeight}
+            tabindex="0"
+            title="Drag to change the row height"
+            onpointerdown={(e) => dragBorder(e, layer.rank)}
+            onkeydown={borderKey}
+          ></div>
+        {/if}
+      {/each}
+    {/if}
     {#if pickedSymbol && (chosen?.size ?? 0) <= 1}
       <div class="pointer-events-none absolute top-2 right-2 max-w-[85%] rounded border bg-card/95 px-2 py-1 text-xs">
         <strong>{pickedSymbol.name}</strong> · {pickedSymbol.kind}
@@ -649,7 +755,7 @@
       <div>Drag node to pin · drag background to pan · scroll to zoom</div>
       <div>Shift-click to toggle · Shift-drag to box-select · drag selected nodes to move them</div>
       {#if chosen?.size}<div role="status">{chosen.size} {raw ? "symbol" : "cell"}{chosen.size === 1 ? "" : "s"} selected · Escape clears selection</div>{/if}
-      <div>Classes start collapsed. Double-click or press Space to show their methods and fields; Backspace collapses the class again</div>
+      <div>Classes start collapsed. Double-click, press Space or use "Expand" to show the methods and fields of every selected class; Backspace, right-click or "Collapse" folds the class of every selected entity again</div>
       <div>Double-click a symbol to {pinnedColourCell !== null ? "change or release colour pin" : "pin reach colours"}</div>
       <div>{impactOnly ? "Colour: changed symbols / impact distance (1-5+)" : "Colour: matrix cell · existing category palette"}</div>
       <div>Layout: {GRAVITY_MODES.find((m) => m.id === layoutMode)?.label} · {applicationCount} application{applicationCount === 1 ? "" : "s"}</div>
@@ -675,7 +781,7 @@
     {/if}
     <p id={helpId} class="sr-only">
       Arrow keys browse visible nodes; Enter selects a symbol and its matrix cell. Space expands a class to show its members.
-      Backspace collapses the class containing the selected member; the toolbar provides Expand and Collapse class controls.
+      Backspace collapses the classes containing the selected members; right-click on an entity does the same for it, or for the whole selection when it is part of it. The toolbar provides Expand, Collapse and Collapse all controls.
       Shift-click or Shift-Enter toggles nodes in a group selection. Drag a selected node to move the group.
       Shift-drag the background to draw a selection rectangle and add enclosed visible nodes.
       Double-click a class to show its members. Double-click a symbol or press P to pin its reach colours; repeat to unpin.

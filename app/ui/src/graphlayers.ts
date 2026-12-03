@@ -3,6 +3,13 @@ import type { GraphLevel } from "./graphlayout";
 
 /** Vertical distance between two layer bands in graph coordinates. */
 export const BAND_HEIGHT = 360;
+export const BAND_MIN = 160;
+export const BAND_MAX = 1200;
+
+/** A usable row height: finite, within the slider's range, in steps of one pixel. */
+export function clampBand(height: number): number {
+  return Number.isFinite(height) ? Math.round(Math.min(BAND_MAX, Math.max(BAND_MIN, height))) : BAND_HEIGHT;
+}
 
 export interface LayerBand { id: string; label: string; rank: number; count: number }
 export interface LayerRanks {

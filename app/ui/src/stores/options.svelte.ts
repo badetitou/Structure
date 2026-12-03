@@ -1,13 +1,16 @@
+import { clampBand } from "../graphlayers";
 import type { Mode } from "../layout";
 import {
   loadAligned,
   loadAngled,
+  loadGraphRowHeight,
   loadMode,
   loadShowHttp,
   loadShowRpc,
   loadTransposed,
   saveAligned,
   saveAngled,
+  saveGraphRowHeight,
   saveMode,
   saveShowHttp,
   saveShowRpc,
@@ -27,6 +30,8 @@ export class ViewOptions {
   aligned = $state(loadAligned());
   /** Rotated top labels drawn at 45 degrees instead of upright. */
   angledLabels = $state(loadAngled());
+  /** Height of a layer row in the graph view, in graph units. */
+  graphRowHeight = $state(loadGraphRowHeight());
 
   setMode(mode: Mode) {
     this.mode = mode;
@@ -51,6 +56,10 @@ export class ViewOptions {
   setAngledLabels(on: boolean) {
     this.angledLabels = on;
     saveAngled(on);
+  }
+  setGraphRowHeight(height: number) {
+    this.graphRowHeight = clampBand(height);
+    saveGraphRowHeight(this.graphRowHeight);
   }
 }
 

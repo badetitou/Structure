@@ -3,7 +3,8 @@ import type { Matrix } from "./api";
 import { BWD, FWD, edgeKind, hoverCellPaint } from "./cellstate";
 import { adjacency, reach } from "./graph";
 import {
-  GRAPH_EDGE_LIMIT, GRAPH_NODE_LIMIT, graphBounds, graphBudgetDepth, graphCollapseTarget, graphDefaultExpanded,
+  GRAPH_EDGE_LIMIT, GRAPH_NODE_LIMIT, graphBounds, graphBudgetDepth, graphCollapseAll, graphCollapseTarget,
+  graphCollapseTargets, graphDefaultExpanded, graphExpandTargets,
   graphFrame, graphInitialExpanded, graphLayout, graphLevel, graphReachAnchor, graphSeed, graphSelection, positionGraph,
 } from "./graphlayout";
 
@@ -89,6 +90,39 @@ describe("graph expand and collapse", () => {
     expect([...opened.nodes.values()].filter((node) => node.cell).map((node) => node.cell?.id).sort())
       .toEqual(["c0", "c1", "c2", "c3"]);
     expect(graphCollapseTarget(opened.nodes.get("cell/c1"), opened.expanded)).toBe(classGroup.id);
+  });
+
+  it("collapses the classes of every selected member at once, or every class", () => {
+    const layout = graphLayout(matrix(6), new Map([["c0", ["c1"]], ["c2", ["c3"]]]));
+    const base = graphDefaultExpanded(layout);
+    const classes = [...graphLevel(layout, base, []).nodes.values()].filter((n) => n.classGroup);
+    expect(classes).toHaveLength(2);
+    const opened = new Set([...base, ...classes.map((n) => n.id)]);
+    const level = graphLevel(layout, opened, []);
+    const members = ["cell/c1", "cell/c3", "cell/c4"].map((id) => level.nodes.get(id));
+    expect(members.every(Boolean)).toBe(true);
+
+    const targets = graphCollapseTargets(members, opened);
+    expect([...targets].sort()).toEqual(classes.map((n) => n.id).sort());
+    expect(graphCollapseTargets([undefined, level.nodes.get("cell/c4")], opened).size).toBe(0);
+    // Already collapsed classes are not targets again.
+    expect(graphCollapseTargets(members, base).size).toBe(0);
+
+    const all = graphCollapseAll(layout, opened);
+    expect(classes.some((n) => all.has(n.id))).toBe(false);
+    expect([...all].sort()).toEqual([...base].sort());
+    expect(opened.size).toBe(base.size + 2);
+  });
+
+  it("opens every collapsed group of a selection at once", () => {
+    const layout = graphLayout(matrix(6), new Map([["c0", ["c1"]], ["c2", ["c3"]]]));
+    const base = graphDefaultExpanded(layout);
+    const level = graphLevel(layout, base, []);
+    const classes = [...level.nodes.values()].filter((n) => n.classGroup);
+    const leaf = [...level.nodes.values()].find((n) => n.cell);
+    const targets = graphExpandTargets([...classes, leaf, undefined], base);
+    expect([...targets].sort()).toEqual(classes.map((n) => n.id).sort());
+    expect(graphExpandTargets(classes, new Set([...base, ...targets])).size).toBe(0);
   });
 
   it("preserves every cell and its size through coarse and detailed levels", () => {
