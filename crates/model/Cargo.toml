@@ -5,7 +5,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+# TypeScript declarations of the wire and view types; forwards `structure-ir/ts`
+# and `structure-classify/ts` (Classification, RuleSet, Matrix...).
+ts = ["dep:ts-rs", "structure-ir/ts", "structure-classify/ts"]
+
 [dependencies]
+ts-rs = { workspace = true, optional = true }
 structure-ir = { path = "../ir" }
 structure-classify = { path = "../classify" }
 structure-lang = { path = "../lang" }
@@ -21,8 +27,9 @@ thiserror.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
-model-factory = "0.11.0"
+model-factory = "0.12.0"
 toml.workspace = true
+serde_json.workspace = true
 
 [[bench]]
 name = "classify_matrix"

@@ -48,10 +48,11 @@ on one screen, reads top to bottom, and answers two questions quickly:
 | **Git history** | Pick a commit in the history panel to see its matrix and its impact. |
 | **Front + back together** | Analyse an Angular front and a Spring back in one matrix; HTTP calls are matched to endpoints. GWT RPC calls are linked to their service implementations. |
 | **Three views** | *Normal* (labelled cells and edges), *Dense* (uniform tiles for big projects), *Flame* (column widths by size). |
-| **Compiler-accurate edges** | Tree-sitter for symbols, [SCIP](https://github.com/sourcegraph/scip) indexes for exact references. |
-| **Pharo too** | Tonel (`.st`) sources are read directly; message sends become call edges, resolved through `self`/`super`, class receivers and unique selectors. |
+| **Compiler-accurate edges** | A [Model](https://github.com/badetitou/Model) of the code: tree-sitter for symbols, [SCIP](https://github.com/sourcegraph/scip) indexes for exact references. |
+| **Many languages** | Java, TypeScript, Rust and Pharo have dedicated rules; any other language Model reads (Python...) is classified by a generic tier. A mixed project is one matrix, each entity classified by its own language's rules. |
 | **Custom rules** | Classification is plain TOML; override it per project. |
 | **CLI and desktop app** | The `structure` binary emits JSON; the Tauri app is the interactive view. |
+| **Library** | [`structure-model`](docs/structure-model.md) classifies a Model you already hold: `classify`, `matrix`, `graph`, `impact`. |
 | **Browser extension** | A *Structure* tab on GitHub pull requests, in Chrome and Firefox: the PR's matrix and impact, computed in the browser (WebAssembly). |
 
 ## Tour
@@ -228,11 +229,9 @@ locally and only sent to `api.github.com`.
 
 ```mermaid
 flowchart LR
-    src[Source folder] --> ts[tree-sitter<br>symbols, annotations,<br>supertypes]
-    src --> idx[SCIP indexer<br>scip-java / scip-typescript]
-    idx --> scip[index.scip<br>exact references]
-    ts --> link[Link<br>Call / Uses / Implements edges]
-    scip --> link
+    src[Source folder] --> factory[model-factory<br>detection, tree-sitter,<br>SCIP indexing, enrichers]
+    factory --> model[Model<br>entities + relations]
+    model --> link[Link front and back<br>HTTP, GWT RPC]
     link --> classify[Classify<br>TOML rules → layer, domain]
     classify --> matrix[Quotient<br>layer × domain matrix]
     git[git diff] --> impact[Impact<br>changed + reverse reachability]
@@ -241,12 +240,12 @@ flowchart LR
     impact --> ui
 ```
 
-1. **Parse.** Tree-sitter (Java, TypeScript) or the Tonel reader (Pharo) extracts classes, ranges, annotations and supertypes.
-2. **Index.** The SCIP indexer runs as a subprocess. An existing `<project>/index.scip` is reused (`index.<language>.scip` per language in a root holding several). Pharo has no SCIP step: its call edges come from the Tonel reader.
-3. **Link.** SCIP occurrences are joined to tree-sitter symbols to produce `Call`, `Uses` and `Implements` edges.
-4. **Classify.** TOML rules assign each class a layer and a domain.
-5. **Quotient.** Symbols collapse into cells; edges are aggregated between cells.
-6. **Impact.** A git diff maps to changed symbols, then reverse edges give the impacted cells.
+1. **Build the Model.** [`model-factory`](https://github.com/badetitou/Model) detects the languages, extracts classes, ranges, annotations, decorators, supertypes and declared types with tree-sitter, and runs the enrichers (HTTP endpoints, GWT RPC). Pharo is read from Tonel sources.
+2. **Index.** The SCIP indexer runs as a subprocess for the languages that have one. An existing `<project>/index.scip` is reused (`index.<language>.scip` per language in a root holding several). Pharo has no SCIP step. SCIP occurrences become `Calls`, `References` and `Implements` relations in the Model.
+3. **Link.** Structure reads the Model into a graph and matches TypeScript HTTP calls to Java endpoints and GWT RPC calls to their service implementations.
+4. **Classify.** TOML rules assign each top-level entity a layer and a domain, by the rules of its own language.
+5. **Quotient.** Entities collapse into cells; edges are aggregated between cells.
+6. **Impact.** A git diff maps to changed entities, then reverse relations give the impacted cells.
 
 ## Classification rules
 
@@ -292,27 +291,24 @@ in [rules/README.md](crates/lang/rules/README.md#project-rules).
 ```text
 crates/
   ir/          Graph, Symbol, Edge, Matrix, Impact, Highlight: the shared contracts
-  lang-java/   tree-sitter front end for Java
-  lang-ts/     tree-sitter front end for TypeScript
-  lang-pharo/  Tonel reader for Pharo (classes, methods, sends)
   lang/        pure language registry and built-in classification rules (rules/)
-  scip/        reads index.scip, links occurrences to symbols
+  model/       structure-model: classify, matrix, graph and impact over a Model (the library)
   classify/    rules, layers, lenses and the quotient matrix
   highlight/   pure highlight model (resolve, propagate, aggregate)
   git/         diff → changed and impacted cells, refs, textual diffs
   wasm/        WebAssembly build of the analysis, for the browser extension
-  core/        facade, pipeline (analyze, indexers, snapshots, history), linkers, Session
+  core/        facade, pipeline (Model build, snapshots, history), linkers, Session
   cli/         the `structure` binary
 app/
   src-tauri/   Tauri 2 commands over the core Session
   ui/          Vite + Svelte 5 + TypeScript; extension/ and src/extension/ hold the browser extension
-docs/          architecture, POC plan, Tauri API contract, sample JSON
+docs/          architecture, library guide, POC plan, Tauri API contract, sample JSON
 scripts/       fetch and index the demo fixtures, build the wasm module
 tests/golden/  expected classifications
 ```
 
 More detail: [docs/architecture.md](docs/architecture.md) (current architecture
-and roadmap, in French), [docs/plan.md](docs/plan.md) (historical POC plan, in French),
+and roadmap, in French), [docs/structure-model.md](docs/structure-model.md) (the library), [docs/plan.md](docs/plan.md) (historical POC plan, in French),
 [docs/api.md](docs/api.md) (UI ↔ Rust contract), [app/README.md](app/README.md) (desktop app).
 
 ## Development
@@ -339,9 +335,9 @@ indexer. See [scripts/README.md](scripts/README.md).
 ## Limitations
 
 - **Class-level granularity.** Classification is heuristic and driven by the rules.
-- **Without `index.scip`** (or if indexing fails), only tree-sitter edges are used, so call edges are far fewer.
+- **Without `index.scip`** (or if indexing fails), only tree-sitter relations are used, so call edges are far fewer.
 - **Impact follows reverse edges only.** No dynamic dispatch, reflection or DI wiring beyond what SCIP sees.
-- **Language detection** uses `pom.xml` / `build.gradle*` (Java) or `tsconfig.json` / `package.json` (TypeScript), or a Tonel `src/` folder (Pharo). A root whose markers match several languages that all have sources (e.g. a Java backend and a TypeScript frontend side by side) is analysed as one project per language, named `<dir> (java)`, `<dir> (typescript)`, merged as several roots are (HTTP links included); each indexer then writes its own `index.<language>.scip`. A marker without sources (a `package.json` kept for tooling next to a `pom.xml`) is ignored.
+- **Language detection** uses `pom.xml` / `build.gradle*` (Java), `tsconfig.json` / `package.json` (TypeScript), `Cargo.toml` (Rust), `pyproject.toml` / `setup.py` / `setup.cfg` / `requirements.txt` (Python, generic tier), or a Tonel `src/` folder (Pharo). A root whose markers match several languages that all have sources (e.g. a Java backend and a TypeScript frontend side by side) is analysed as one project per language, named `<dir> (java)`, `<dir> (typescript)`, merged as several roots are (HTTP links included); each indexer then writes its own `index.<language>.scip`. A marker without sources (a `package.json` kept for tooling next to a `pom.xml`) is ignored.
 - **First indexing can take minutes** (Maven build, `npm install`).
 - **scip-java runs the project's Maven build.** A `~/.m2/settings.xml` that points to an unreachable private repository makes it hang; the app gives up after 10 minutes and falls back to tree-sitter.
 - **Gradle projects** are indexed through their own wrapper, which must support the JDK in use.

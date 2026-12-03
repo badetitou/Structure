@@ -57,6 +57,7 @@ pub struct LayerDef {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Placement {
     pub layer: LayerId,
     pub domain: String,
@@ -87,6 +88,7 @@ pub struct LanguageReport {
 
 /// Key = top-level symbol id (class granularity).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Classification {
     /// Languages classified and the tier of each (omitted when empty).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

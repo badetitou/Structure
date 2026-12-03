@@ -7,7 +7,6 @@
 
 use crate::error::StructureError;
 use model_core::{EntityKind, EntityRef, Model, RelationKind, Value};
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use structure_ir::ir::{
     Edge, EdgeKind, Graph, HttpEndpoint, HttpVerb, Language, Port, PortKey, PortRole, Range,
@@ -140,17 +139,12 @@ fn to_range(r: Option<model_core::Range>) -> Range {
     })
 }
 
+/// Annotations (Java: `annotations`) or decorators (TypeScript: `decorators`)
+/// of an entity, by simple name.
 fn annotations(e: EntityRef<'_>) -> Vec<String> {
-    match e.props().get("annotations") {
-        Some(Value::List(items)) => items
-            .iter()
-            .filter_map(|v| match v {
-                Value::Str(s) => Some(s.clone()),
-                _ => None,
-            })
-            .collect(),
-        _ => Vec::new(),
-    }
+    let mut names = strings(e, "annotations");
+    names.extend(strings(e, "decorators"));
+    names
 }
 
 /// Values of a list property, strings only.
@@ -246,36 +240,6 @@ fn edge_kind(kind: &RelationKind) -> Option<EdgeKind> {
     }
 }
 
-/// Decorator names of a TypeScript class: `@Name` on the lines from the
-/// contiguous block right above the class (up to a blank line or a `}`/`;`
-/// ending) to its name line. Model records decorators only on endpoints, so
-/// the classes' `@Component`, `@Injectable`... are read from the source.
-fn ts_decorators(text: &str, range: Range, name_line: u32) -> Vec<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    if lines.is_empty() {
-        return Vec::new();
-    }
-    let last = (name_line as usize).min(lines.len() - 1);
-    let mut first = (range.start_line as usize).min(last);
-    while first > 0 {
-        let above = lines[first - 1].trim_end();
-        if above.trim().is_empty() || above.ends_with(['}', ';']) {
-            break;
-        }
-        first -= 1;
-    }
-    lines[first..=last]
-        .iter()
-        .flat_map(|line| line.split('@').skip(1))
-        .map(|part| {
-            part.chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_')
-                .collect::<String>()
-        })
-        .filter(|name| !name.is_empty())
-        .collect()
-}
-
 /// Index of `l` in `languages`, added when new.
 fn slot(languages: &mut Vec<LanguagePart>, l: &Language) -> usize {
     match languages.iter().position(|p| &p.language == l) {
@@ -308,20 +272,9 @@ pub(crate) struct Parts {
     pub symbol_language: Vec<usize>,
 }
 
-/// The classifier's graph of `model`, without source text: TypeScript class
-/// decorators are then missing (see [`graph_with`]).
+/// The classifier's graph of `model`.
 pub fn graph(model: &Model) -> Result<Graph, StructureError> {
-    graph_with(model, &|_| None)
-}
-
-/// The classifier's graph of `model`. `source` gives a file's text (path
-/// relative to the project, `/` separators), read for TypeScript class
-/// decorators, which Model does not record as properties.
-pub fn graph_with(
-    model: &Model,
-    source: &dyn Fn(&str) -> Option<String>,
-) -> Result<Graph, StructureError> {
-    parts(model, source).map(|p| p.graph)
+    parts(model).map(|p| p.graph)
 }
 
 /// Where a Rust `impl` block's members belong: the type it is written for.
@@ -374,17 +327,13 @@ fn impl_targets<'m>(model: &'m Model) -> HashMap<&'m str, EntityRef<'m>> {
     out
 }
 
-/// [`graph_with`] and the language of each symbol.
-pub(crate) fn parts(
-    model: &Model,
-    source: &dyn Fn(&str) -> Option<String>,
-) -> Result<Parts, StructureError> {
+/// [`graph`] and the language of each symbol.
+pub(crate) fn parts(model: &Model) -> Result<Parts, StructureError> {
     let fallback = model
         .languages()
         .first()
         .map(|l| Language::from_id(l.as_str()))
         .unwrap_or(Language::Other(String::new()));
-    let texts: RefCell<HashMap<String, Option<String>>> = RefCell::default();
     let impl_target = impl_targets(model);
     // Key of the symbol an entity counts as: an impl block is its type.
     let canon = |e: EntityRef<'_>| -> String {
@@ -433,20 +382,7 @@ pub(crate) fn parts(
             };
             let range = to_range(e.range());
             let name_range = e.name_range().map(|r| to_range(Some(r))).unwrap_or(range);
-            let mut annotations = annotations(*e);
-            if annotations.is_empty()
-                && *language == Language::TypeScript
-                && type_kind(e.kind()).is_some()
-                && let Some(file) = e.file()
-            {
-                let mut texts = texts.borrow_mut();
-                let text = texts
-                    .entry(file.to_string())
-                    .or_insert_with(|| source(file));
-                if let Some(text) = text.as_deref() {
-                    annotations = ts_decorators(text, range, name_range.start_line);
-                }
-            }
+            let annotations = annotations(*e);
             let package = package_of(language, *e);
             let supertypes = std::iter::once(*e)
                 .chain(impls_of.get(e.key()).into_iter().flatten().copied())

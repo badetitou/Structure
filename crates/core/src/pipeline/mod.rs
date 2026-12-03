@@ -45,7 +45,7 @@ pub struct Options {
     /// Indexer wall-clock limit in seconds; 0 = no limit.
     pub indexer_timeout_secs: u64,
     /// Snapshots: always run the indexer, never build the index from SCIP
-    /// documents cached by earlier analyses (see [`scip_cache`]). Indexer
+    /// documents cached by earlier analyses (`model-factory`'s cache). Indexer
     /// failures are errors rather than tree-sitter-only fallbacks.
     pub exact: bool,
 }
