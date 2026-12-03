@@ -82,11 +82,28 @@ fn run_analysis(
     })?;
     let m = &analysis.matrix;
     eprintln!(
-        "language: {:?}, files: {}, symbols: {}, edges: {}",
-        m.language, m.stats.files, m.stats.symbols, m.stats.edges
+        "language: {}, files: {}, symbols: {}, edges: {}",
+        m.language.label(),
+        m.stats.files,
+        m.stats.symbols,
+        m.stats.edges
     );
+    if !m.languages.is_empty() {
+        let tiers: Vec<String> = m
+            .languages
+            .iter()
+            .map(|r| {
+                let tier = match r.tier {
+                    structure_core::model::LanguageTier::Dedicated => "dedicated",
+                    structure_core::model::LanguageTier::Generic => "generic",
+                };
+                format!("{} ({tier}, {} skipped)", r.language.label(), r.skipped)
+            })
+            .collect();
+        eprintln!("languages: {}", tiers.join(", "));
+    }
     for p in &m.projects {
-        eprintln!("project {}: {:?} ({})", p.name, p.language, p.root);
+        eprintln!("project {}: {} ({})", p.name, p.language.label(), p.root);
     }
     for line in analysis.remote_links.iter().flat_map(|r| r.stats.summary()) {
         eprintln!("{line}");

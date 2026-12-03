@@ -62,9 +62,35 @@ pub struct Placement {
     pub domain: String,
 }
 
+/// Which rules classified a language: its own (`dedicated`) or the generic
+/// ones (`generic`: containers from the Model's archetypes, domain = module
+/// path, layer from path heuristics).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum LanguageTier {
+    Dedicated,
+    Generic,
+}
+
+/// One language of an analysis and how it was classified.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LanguageReport {
+    pub language: Language,
+    pub tier: LanguageTier,
+    /// Entities of this language the classifier could not place (no source
+    /// file, or a kind that is neither a type nor a callable).
+    #[serde(default)]
+    pub skipped: usize,
+}
+
 /// Key = top-level symbol id (class granularity).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Classification {
+    /// Languages classified and the tier of each (omitted when empty).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub languages: Vec<LanguageReport>,
     pub placements: BTreeMap<String, Placement>,
     /// Layer definitions of the rules that produced `placements`, so a matrix
     /// can be built from the classification alone (omitted when empty).
@@ -105,6 +131,9 @@ pub struct Matrix {
     pub project: String,
     /// With several roots: the first root's language (see `projects`).
     pub language: Language,
+    /// Every language classified, with its tier; omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub languages: Vec<LanguageReport>,
     /// Analysed roots when there are at least two (ids and domains are then
     /// prefixed by the project name); omitted for a single root.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -42,7 +42,8 @@ matrix. Current architecture and roadmap: `docs/architecture.md` (the POC plan
     trait (`language`, `extensions`, `is_source`, `parse_sources` over in-memory
     files → `ParseOutput { graph, stats }` (generic named counters, e.g. Pharo's
     sends), `default_rules`, `module_separator`), `all()`/`frontend()`,
-    `detect_by_paths` (majority of sources, ties Java > TypeScript > Pharo).
+    `detect_by_paths` (majority of sources, ties Java > TypeScript > Pharo > Rust > Python;
+    Rust has dedicated rules, Python only detection + the generic rules).
     Owns the embedded default rules `crates/lang/rules/*.toml` (layer/domain rules and
     `[[layer]]` declarations, see `crates/lang/rules/README.md`), kept as plain
     strings (validated by `classify`'s tests).

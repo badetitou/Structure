@@ -206,7 +206,15 @@ decreasing) and `detail` = latest build output line plus elapsed time
 ## Types
 
 ```ts
-type Language = "java" | "typescript" | "pharo";
+// The language id. Dedicated rules: "java", "typescript", "pharo", "rust";
+// any other id a Model holds ("python", ...) is classified by the generic tier.
+type Language = "java" | "typescript" | "pharo" | "rust" | (string & {});
+type LanguageTier = "dedicated" | "generic";
+// `dedicated`: the language's built-in rules (or the project's own for it).
+// `generic`: containers from the Model's archetypes, domain = module path,
+// layer from path heuristics (`crates/lang/rules/generic.toml`), else `unknown`.
+// `skipped`: symbol-bearing entities of the language without a source file.
+interface LanguageReport { language: Language; tier: LanguageTier; skipped: number }
 // Layer id, a snake_case string. Built-in layers, top to bottom: "ui",
 // "state", "api_client", "entry", "business", "persistence", "model", "util";
 // "unknown" (unclassified symbols) is implicit and always last.
@@ -220,6 +228,10 @@ interface LayerDef {
 interface Matrix {
   project: string;   // several roots: the first root's name
   language: Language; // several roots: the first root's language
+  // Every language classified and its tier; omitted when empty. A mixed
+  // Model (`structure-model`) is classified per entity language: each
+  // top-level entity uses its own language's rules, in one matrix.
+  languages?: LanguageReport[];
   // Present only with >= 2 analysis units: several roots (CLI `analyze a b`,
   // `pipeline::analyze_many`), or one root holding several languages (then
   // one entry per language, same `root`, `name` = `<dir> (<language>)`):

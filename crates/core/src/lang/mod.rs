@@ -7,7 +7,8 @@
 use std::path::Path;
 
 use structure_ir::ir::Language;
-/// Pure frontend of a language (`structure_lang::frontend`).
+/// Pure frontend of a language (`structure_lang::frontend`), `None` for a
+/// language the registry does not detect.
 pub use structure_lang::frontend as pure;
 pub use structure_lang::language_id;
 
@@ -25,6 +26,12 @@ pub trait LanguageFrontend: Sync {
     fn markers(&self) -> &'static str;
 }
 
+static PURE_JAVA: structure_lang::JavaFrontend = structure_lang::JavaFrontend;
+static PURE_TYPESCRIPT: structure_lang::TypeScriptFrontend = structure_lang::TypeScriptFrontend;
+static PURE_PHARO: structure_lang::PharoFrontend = structure_lang::PharoFrontend;
+static PURE_RUST: structure_lang::RustFrontend = structure_lang::RustFrontend;
+static PURE_PYTHON: structure_lang::PythonFrontend = structure_lang::PythonFrontend;
+
 const GRADLE_FILES: [&str; 4] = [
     "build.gradle",
     "build.gradle.kts",
@@ -36,7 +43,7 @@ struct JavaFrontend;
 
 impl LanguageFrontend for JavaFrontend {
     fn pure(&self) -> &'static dyn structure_lang::Frontend {
-        pure(Language::Java)
+        &PURE_JAVA
     }
 
     fn detect(&self, root: &Path) -> bool {
@@ -53,7 +60,7 @@ struct TypeScriptFrontend;
 
 impl LanguageFrontend for TypeScriptFrontend {
     fn pure(&self) -> &'static dyn structure_lang::Frontend {
-        pure(Language::TypeScript)
+        &PURE_TYPESCRIPT
     }
 
     fn detect(&self, root: &Path) -> bool {
@@ -69,7 +76,7 @@ struct PharoFrontend;
 
 impl LanguageFrontend for PharoFrontend {
     fn pure(&self) -> &'static dyn structure_lang::Frontend {
-        pure(Language::Pharo)
+        &PURE_PHARO
     }
 
     fn detect(&self, root: &Path) -> bool {
@@ -93,23 +100,62 @@ impl LanguageFrontend for PharoFrontend {
     }
 }
 
+struct RustFrontend;
+
+impl LanguageFrontend for RustFrontend {
+    fn pure(&self) -> &'static dyn structure_lang::Frontend {
+        &PURE_RUST
+    }
+
+    fn detect(&self, root: &Path) -> bool {
+        root.join("Cargo.toml").is_file()
+    }
+
+    fn markers(&self) -> &'static str {
+        "Cargo.toml (Rust)"
+    }
+}
+
+/// Python is classified by the generic tier: this entry only detects it.
+struct PythonFrontend;
+
+impl LanguageFrontend for PythonFrontend {
+    fn pure(&self) -> &'static dyn structure_lang::Frontend {
+        &PURE_PYTHON
+    }
+
+    fn detect(&self, root: &Path) -> bool {
+        [
+            "pyproject.toml",
+            "setup.py",
+            "setup.cfg",
+            "requirements.txt",
+        ]
+        .iter()
+        .any(|f| root.join(f).is_file())
+    }
+
+    fn markers(&self) -> &'static str {
+        "pyproject.toml/setup.py/setup.cfg/requirements.txt (Python)"
+    }
+}
+
 static JAVA: JavaFrontend = JavaFrontend;
 static TYPESCRIPT: TypeScriptFrontend = TypeScriptFrontend;
 static PHARO: PharoFrontend = PharoFrontend;
+static RUST: RustFrontend = RustFrontend;
+static PYTHON: PythonFrontend = PythonFrontend;
 
 /// All frontends, in detection priority order.
 pub fn all() -> &'static [&'static dyn LanguageFrontend] {
-    static ALL: [&dyn LanguageFrontend; 3] = [&JAVA, &TYPESCRIPT, &PHARO];
+    static ALL: [&dyn LanguageFrontend; 5] = [&JAVA, &TYPESCRIPT, &PHARO, &RUST, &PYTHON];
     &ALL
 }
 
-/// Frontend of `lang` (the one place that maps the enum to a frontend).
-pub fn frontend(lang: Language) -> &'static dyn LanguageFrontend {
-    match lang {
-        Language::Java => &JAVA,
-        Language::TypeScript => &TYPESCRIPT,
-        Language::Pharo => &PHARO,
-    }
+/// Native frontend of `lang`, `None` for a language only the generic tier
+/// knows (it has no marker detection).
+pub fn frontend(lang: &Language) -> Option<&'static dyn LanguageFrontend> {
+    all().iter().copied().find(|f| f.language() == *lang)
 }
 
 /// Dependency and VCS directories never searched by [`has_sources`].
@@ -122,8 +168,10 @@ const SKIPPED_OUTPUT_DIRS: &[&str] = &["target", "build", "dist"];
 /// Whether `root` holds at least one source file of `lang` (stops at the
 /// first; honours `.gitignore`, skips dependency directories and build
 /// output outside `src`).
-pub fn has_sources(root: &Path, lang: Language) -> bool {
-    let pure = pure(lang);
+pub fn has_sources(root: &Path, lang: &Language) -> bool {
+    let Some(pure) = pure(lang) else {
+        return false;
+    };
     let base = root.to_path_buf();
     ignore::WalkBuilder::new(root)
         .filter_entry(move |e| {
@@ -170,14 +218,17 @@ mod tests {
             "same languages in the same priority order"
         );
         for f in all() {
-            assert_eq!(frontend(f.language()).language(), f.language());
+            assert_eq!(
+                frontend(&f.language()).map(|f| f.language()),
+                Some(f.language())
+            );
         }
     }
 
     #[test]
     fn language_ids_match_serde() {
         for f in all() {
-            let json = format!("\"{}\"", language_id(f.language()));
+            let json = format!("\"{}\"", language_id(&f.language()));
             let back: Language = serde_json::from_str(&json).unwrap();
             assert_eq!(back, f.language());
         }
@@ -191,13 +242,13 @@ mod tests {
         std::fs::create_dir_all(d.join("src/main")).unwrap();
         std::fs::write(d.join("node_modules/x/a.ts"), "").unwrap();
         std::fs::write(d.join("src/main/A.java"), "").unwrap();
-        assert!(has_sources(&d, Language::Java));
+        assert!(has_sources(&d, &Language::Java));
         assert!(
-            !has_sources(&d, Language::TypeScript),
+            !has_sources(&d, &Language::TypeScript),
             "node_modules skipped"
         );
         std::fs::write(d.join("src/b.ts"), "").unwrap();
-        assert!(has_sources(&d, Language::TypeScript));
+        assert!(has_sources(&d, &Language::TypeScript));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -207,10 +258,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("target/classes")).unwrap();
         std::fs::write(d.join("target/classes/Gen.java"), "").unwrap();
-        assert!(!has_sources(&d, Language::Java), "root target/ skipped");
+        assert!(!has_sources(&d, &Language::Java), "root target/ skipped");
         std::fs::create_dir_all(d.join("src/main/java/acme/build")).unwrap();
         std::fs::write(d.join("src/main/java/acme/build/A.java"), "").unwrap();
-        assert!(has_sources(&d, Language::Java), "package named build kept");
+        assert!(has_sources(&d, &Language::Java), "package named build kept");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

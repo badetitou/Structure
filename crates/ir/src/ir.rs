@@ -2,14 +2,78 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// A source language. The dedicated ones have their own rules (`Java`,
+/// `TypeScript`, `Pharo`, `Rust`); any other language a Model holds is
+/// `Other(<model language id>)` and is classified by the generic tier.
+/// On the wire it is the language id: a plain string (`"java"`, `"typescript"`,
+/// `"pharo"`, `"rust"`, `"python"`...), so a new language is not a breaking
+/// change for readers.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "ts",
+    ts(type = "\"java\" | \"typescript\" | \"pharo\" | \"rust\" | (string & {})")
+)]
 pub enum Language {
     Java,
-    #[serde(rename = "typescript")]
     TypeScript,
     Pharo,
+    Rust,
+    /// Any other language id (`python`, ...).
+    Other(String),
+}
+
+impl Language {
+    /// The language id (`java`, `typescript`, `pharo`, `rust`, or the other id).
+    pub fn id(&self) -> &str {
+        match self {
+            Language::Java => "java",
+            Language::TypeScript => "typescript",
+            Language::Pharo => "pharo",
+            Language::Rust => "rust",
+            Language::Other(id) => id,
+        }
+    }
+
+    /// The language of an id; `javascript` is TypeScript, as in the frontends.
+    pub fn from_id(id: &str) -> Language {
+        match id {
+            "java" => Language::Java,
+            "typescript" | "javascript" => Language::TypeScript,
+            "pharo" => Language::Pharo,
+            "rust" => Language::Rust,
+            other => Language::Other(other.to_string()),
+        }
+    }
+
+    /// Display name: `Java`, `TypeScript`, `Pharo`, `Rust`, else the id.
+    pub fn label(&self) -> &str {
+        match self {
+            Language::Java => "Java",
+            Language::TypeScript => "TypeScript",
+            Language::Pharo => "Pharo",
+            Language::Rust => "Rust",
+            Language::Other(id) => id,
+        }
+    }
+
+    /// True for the languages that have dedicated built-in rules.
+    pub fn is_dedicated(&self) -> bool {
+        !matches!(self, Language::Other(_))
+    }
+}
+
+impl Serialize for Language {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.id())
+    }
+}
+
+impl<'de> Deserialize<'de> for Language {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Language, D::Error> {
+        let id = String::deserialize(d)?;
+        Ok(Language::from_id(&id))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -349,5 +413,24 @@ mod tests {
             r#"{"remote":{"protocol":"gwt-rpc"}}"#
         );
         assert_eq!(serde_json::to_string(&EdgeKind::Call).unwrap(), r#""call""#);
+    }
+
+    #[test]
+    fn language_is_its_id_on_the_wire() {
+        for (lang, id) in [
+            (Language::Java, "java"),
+            (Language::TypeScript, "typescript"),
+            (Language::Pharo, "pharo"),
+            (Language::Rust, "rust"),
+            (Language::Other("python".into()), "python"),
+        ] {
+            let json = serde_json::to_string(&lang).unwrap();
+            assert_eq!(json, format!("\"{id}\""));
+            assert_eq!(serde_json::from_str::<Language>(&json).unwrap(), lang);
+        }
+        // A future dedicated language is not a break for old readers' data.
+        assert_eq!(Language::from_id("javascript"), Language::TypeScript);
+        assert!(Language::Rust.is_dedicated());
+        assert!(!Language::Other("go".into()).is_dedicated());
     }
 }

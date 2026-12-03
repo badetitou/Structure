@@ -98,7 +98,7 @@ fn one_root_two_languages_are_two_projects_linked_over_http() {
         .matrix
         .projects
         .iter()
-        .map(|p| (p.name.as_str(), p.language, p.root.as_str()))
+        .map(|p| (p.name.as_str(), p.language.clone(), p.root.as_str()))
         .collect();
     let r = root.display().to_string();
     assert_eq!(

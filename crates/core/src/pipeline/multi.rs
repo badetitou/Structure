@@ -134,7 +134,7 @@ pub(super) fn units_named(
         let base = base_name(root);
         for lang in langs {
             let name = if shared {
-                format!("{base} ({})", crate::lang::language_id(lang))
+                format!("{base} ({})", crate::lang::language_id(&lang))
             } else {
                 base.clone()
             };
@@ -205,7 +205,7 @@ fn merge(units: &[Unit], parts: Vec<Analysis>) -> Analysis {
     let names: Vec<String> = units.iter().map(|u| u.name.clone()).collect();
     let mut graph = Graph {
         root: parts[0].graph.root.clone(),
-        language: parts[0].graph.language,
+        language: parts[0].graph.language.clone(),
         symbols: vec![],
         edges: vec![],
     };
@@ -222,7 +222,7 @@ fn merge(units: &[Unit], parts: Vec<Analysis>) -> Analysis {
         projects.push(Project {
             name: name.clone(),
             root: root.display().to_string(),
-            language: a.graph.language,
+            language: a.graph.language.clone(),
         });
         // Remote edges are linked again on the merged graph below.
         models.extend(a.models.into_iter().map(|m| ProjectModel {

@@ -1,7 +1,8 @@
 # Classification rules
 
-Default rules per language: `java.toml`, `typescript.toml`, `pharo.toml`
-(embedded in the binaries and the wasm build). A project can add
+Default rules per language: `java.toml`, `typescript.toml`, `pharo.toml`,
+`rust.toml` (embedded in the binaries and the wasm build), and `generic.toml`
+for every other language a Model holds (Python...). A project can add
 `<project>/.structure/rules.toml`, merged over the default rules of its
 language.
 
@@ -48,6 +49,38 @@ the layer, for example:
 ```text
 rules/java.toml: invalid classification rules: rule 2 uses undeclared layer `service` (declared layers: ui, state, ...)
 ```
+
+## Languages
+
+A rule applies to every language unless it names some:
+
+```toml
+[[rule]]
+layer = "infrastructure"
+languages = ["rust"]          # default: all languages
+path_contains = ["/storage/"]
+```
+
+so a repository holding Rust and TypeScript is tuned per language. A
+language's own default domain spec goes in `[language.<id>.domain]` (same
+fields as `[domain]`), which wins over the file-wide `[domain]` for that
+language.
+
+Each top-level entity of a Model is classified with the rules of its own
+language. A language with **dedicated** rules (`java`, `typescript`, `pharo`,
+`rust`) is reported with the `dedicated` tier. Any other language is
+classified by the **generic** tier, reported as `generic`: the top-level
+units are the Model's containers (types, then free functions), the domain is
+the module path (`strategy = "module"`), the layer comes from path heuristics
+(`generic.toml`: `tests`, `main`/`cli`, `routes`/`handlers`/`api`,
+`store`/`db`/`repo`, `domain`/`core`/`model`, `utils`) and is `unknown` when
+none matches.
+
+`strategy = "module"` places each symbol in its module (shortest unique
+suffix of the module path) and builds the module tree. For Rust the module
+path is the crate (named after its directory) then the modules of the file
+(`crates/core/src/store.rs` is `core.store`); methods and `impl` blocks fold
+into their type, so `impl Trait for Type` belongs to `Type`'s cell.
 
 ## Project rules
 

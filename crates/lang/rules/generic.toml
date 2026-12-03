@@ -1,0 +1,65 @@
+# Generic classification rules: any language without dedicated rules.
+# Layers come from the path only; domains are modules (the module path
+# the Model gives each container). First match wins; the rest is `unknown`.
+
+[[layer]]
+id = "entry"
+label = "entry"
+order = 0
+
+[[layer]]
+id = "web"
+label = "web"
+order = 1
+
+[[layer]]
+id = "domain"
+label = "domain"
+order = 2
+
+[[layer]]
+id = "model"
+label = "model"
+order = 3
+
+[[layer]]
+id = "infrastructure"
+label = "infrastructure"
+order = 4
+
+[[layer]]
+id = "util"
+label = "util"
+order = 5
+
+[[layer]]
+id = "test"
+label = "test"
+order = 6
+
+[domain]
+strategy = "module"
+
+[[rule]]
+layer = "test"
+path_contains = ["/test/", "/tests/", "/test_", "/_test.", "/spec/", "/specs/", "/benches/", "/examples/", "/conftest."]
+
+[[rule]]
+layer = "entry"
+path_contains = ["/main.", "/__main__.", "/cli/", "/cli.", "/bin/", "/manage.", "/app."]
+
+[[rule]]
+layer = "web"
+path_contains = ["/routes/", "/route.", "/routes.", "/handlers/", "/handler.", "/handlers.", "/api/", "/api.", "/web/", "/http/", "/views/", "/views.", "/controllers/", "/rpc/"]
+
+[[rule]]
+layer = "infrastructure"
+path_contains = ["/store/", "/store.", "/stores/", "/db/", "/db.", "/repo/", "/repo.", "/repos/", "/repository/", "/repositories/", "/io/", "/io.", "/index/", "/index.", "/storage/", "/storage.", "/fs/", "/cache/", "/cache.", "/dao/", "/persistence/"]
+
+[[rule]]
+layer = "domain"
+path_contains = ["/domain/", "/domain.", "/core/", "/model/", "/models/", "/entities/", "/services/", "/service/"]
+
+[[rule]]
+layer = "util"
+path_contains = ["/util/", "/utils/", "/util.", "/utils.", "/helpers/", "/common/", "/lib/"]

@@ -11,6 +11,7 @@ use anyhow::anyhow;
 
 use super::Analysis;
 use crate::highlight::{HighlightedSymbol, Role, aggregate_by};
+use crate::ir::Language;
 use crate::lens::{Lens, package_classification};
 use crate::matrix;
 use crate::model::{Classification, ImpactedCell, ImpactedSymbol, LensCells, Matrix};
@@ -118,11 +119,11 @@ impl Analysis {
     /// merged as [`super::analyze_many`] merges classifications (domains
     /// `<project>/<column>`, one tree node per project).
     fn lens_classification(&self, lens: Lens) -> Classification {
-        let sep = |l| crate::lang::pure(l).module_separator();
+        let sep = |l: &Language| structure_lang::module_separator(l);
         let projects = &self.matrix.projects;
         if projects.is_empty() {
             let own =
-                lens.classification(&self.graph, &self.classification, sep(self.graph.language));
+                lens.classification(&self.graph, &self.classification, sep(&self.graph.language));
             return own.unwrap_or_else(|| self.classification.clone());
         }
         let mut merged = MergedClassification::default();
@@ -132,7 +133,7 @@ impl Analysis {
                 Lens::LayerPackage => package_classification(
                     &self.graph,
                     &self.classification,
-                    sep(p.language),
+                    sep(&p.language),
                     &format!("{}::", p.name),
                 ),
             };

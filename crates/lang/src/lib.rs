@@ -4,9 +4,13 @@
 //! so this crate has no parser of its own. Shared by `structure-core` (which
 //! adds the marker detection) and `structure-wasm`.
 //!
-//! A new language needs a `Language` variant in `structure-ir`, one
-//! [`Frontend`] implementation here with its `rules/<lang>.toml`, one `static`,
-//! one line in [`all`] and one arm in [`frontend`].
+//! A new language with dedicated rules needs a `Language` variant in
+//! `structure-ir`, one [`Frontend`] implementation here with its
+//! `rules/<lang>.toml`, one `static`, one line in [`all`] and one arm in
+//! [`frontend`]. A language that only needs detection (marker files, source
+//! extensions) is classified by the generic tier (`rules/generic.toml`): one
+//! [`Frontend`] returning [`LanguageTier::Generic`], no variant. A Model of
+//! any other language is classified by the generic tier without any entry.
 //!
 //! The default rules are kept as plain strings: validating them needs
 //! `structure-classify`, which only dev-depends on this crate, so the check
@@ -14,6 +18,7 @@
 
 use anyhow::bail;
 use structure_ir::ir::Language;
+pub use structure_ir::model::LanguageTier;
 
 pub trait Frontend: Sync {
     /// Serialized identifier of the language.
@@ -27,6 +32,22 @@ pub trait Frontend: Sync {
     fn default_rules(&self) -> (&'static str, &'static str);
     /// Separator of module paths in symbol ids (domain inference).
     fn module_separator(&self) -> char;
+    /// Rules of this language: its own (dedicated) or the generic ones.
+    fn tier(&self) -> LanguageTier {
+        LanguageTier::Dedicated
+    }
+}
+
+/// Embedded rules of the generic tier, for every language without dedicated
+/// rules: `(toml, display name)`.
+pub fn generic_rules() -> (&'static str, &'static str) {
+    (include_str!("../rules/generic.toml"), "rules/generic.toml")
+}
+
+/// Module separator of a language: the frontend's, `.` for any other
+/// (packages and modules are dotted paths in most languages).
+pub fn module_separator(lang: &Language) -> char {
+    frontend(lang).map_or('.', |f| f.module_separator())
 }
 
 pub struct JavaFrontend;
@@ -104,38 +125,93 @@ impl Frontend for PharoFrontend {
     }
 }
 
+pub struct RustFrontend;
+
+impl Frontend for RustFrontend {
+    fn language(&self) -> Language {
+        Language::Rust
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["rs"]
+    }
+
+    fn is_source(&self, path: &str) -> bool {
+        path.ends_with(".rs")
+    }
+
+    fn default_rules(&self) -> (&'static str, &'static str) {
+        (include_str!("../rules/rust.toml"), "rules/rust.toml")
+    }
+
+    /// Crate, then modules: `crate.module.sub` (see `structure-model`).
+    fn module_separator(&self) -> char {
+        '.'
+    }
+}
+
+/// Python: detection only, classified by the generic tier.
+pub struct PythonFrontend;
+
+impl Frontend for PythonFrontend {
+    fn language(&self) -> Language {
+        Language::Other("python".into())
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["py"]
+    }
+
+    fn is_source(&self, path: &str) -> bool {
+        path.ends_with(".py")
+    }
+
+    fn default_rules(&self) -> (&'static str, &'static str) {
+        generic_rules()
+    }
+
+    fn module_separator(&self) -> char {
+        '.'
+    }
+
+    fn tier(&self) -> LanguageTier {
+        LanguageTier::Generic
+    }
+}
+
 static JAVA: JavaFrontend = JavaFrontend;
 static TYPESCRIPT: TypeScriptFrontend = TypeScriptFrontend;
 static PHARO: PharoFrontend = PharoFrontend;
+static RUST: RustFrontend = RustFrontend;
+static PYTHON: PythonFrontend = PythonFrontend;
 
 /// All frontends, in detection priority order.
 pub fn all() -> &'static [&'static dyn Frontend] {
-    static ALL: [&dyn Frontend; 3] = [&JAVA, &TYPESCRIPT, &PHARO];
+    static ALL: [&dyn Frontend; 5] = [&JAVA, &TYPESCRIPT, &PHARO, &RUST, &PYTHON];
     &ALL
 }
 
-/// Frontend of `lang` (the one place that maps the enum to a frontend).
-pub fn frontend(lang: Language) -> &'static dyn Frontend {
+/// Frontend of `lang`, `None` for a language the registry does not detect
+/// (it is still classified, by the generic tier).
+pub fn frontend(lang: &Language) -> Option<&'static dyn Frontend> {
     match lang {
-        Language::Java => &JAVA,
-        Language::TypeScript => &TYPESCRIPT,
-        Language::Pharo => &PHARO,
+        Language::Java => Some(&JAVA),
+        Language::TypeScript => Some(&TYPESCRIPT),
+        Language::Pharo => Some(&PHARO),
+        Language::Rust => Some(&RUST),
+        Language::Other(id) => all().iter().copied().find(|f| f.language().id() == id),
     }
 }
 
-/// Serialized id of `lang` (`java`, `typescript`, `pharo`), as in JSON.
-pub fn language_id(lang: Language) -> &'static str {
-    match lang {
-        Language::Java => "java",
-        Language::TypeScript => "typescript",
-        Language::Pharo => "pharo",
-    }
+/// Serialized id of `lang` (`java`, `typescript`, `pharo`, `rust`...), as in JSON.
+pub fn language_id(lang: &Language) -> &str {
+    lang.id()
 }
 
 /// Language of a set of paths: the one with the most sources
 /// ([`Frontend::is_source`], a path counting for the first frontend of [`all`]
 /// that accepts it); ties go to the earlier one in [`all`] (Java, then
-/// TypeScript, then Pharo). Fails when no path is a source.
+/// TypeScript, Pharo, Rust, Python). Fails when no path is a source.
 pub fn detect_by_paths<'a>(paths: impl IntoIterator<Item = &'a str>) -> anyhow::Result<Language> {
     let frontends = all();
     let mut counts = vec![0usize; frontends.len()];
@@ -180,9 +256,18 @@ mod tests {
     #[test]
     fn registry_is_consistent() {
         // Exhaustive: adding a variant breaks compilation here until listed.
-        for lang in [Language::Java, Language::TypeScript, Language::Pharo] {
+        for lang in [
+            Language::Java,
+            Language::TypeScript,
+            Language::Pharo,
+            Language::Rust,
+        ] {
             match lang {
-                Language::Java | Language::TypeScript | Language::Pharo => {}
+                Language::Java
+                | Language::TypeScript
+                | Language::Pharo
+                | Language::Rust
+                | Language::Other(_) => {}
             }
             assert!(
                 all().iter().any(|f| f.language() == lang),
@@ -190,7 +275,7 @@ mod tests {
             );
         }
         for f in all() {
-            assert_eq!(frontend(f.language()).language(), f.language());
+            assert_eq!(frontend(&f.language()).unwrap().language(), f.language());
             assert!(!f.extensions().is_empty());
             for e in f.extensions() {
                 assert!(f.is_source(&format!("src/A/x.{e}")), "{e}");
@@ -232,7 +317,7 @@ mod tests {
         let err = detect_by_paths(["README.md", "src/P/package.st"]).unwrap_err();
         assert_eq!(
             err.to_string(),
-            "no supported sources: expected .java, .ts, .tsx or .st files"
+            "no supported sources: expected .java, .ts, .tsx, .st, .rs or .py files"
         );
     }
 }

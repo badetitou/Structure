@@ -15,12 +15,8 @@ use super::Options;
 use crate::model::Progress;
 
 /// The `model-detect` id of a Structure language.
-pub(super) fn model_language(lang: Language) -> &'static str {
-    match lang {
-        Language::Java => "java",
-        Language::TypeScript => "typescript",
-        Language::Pharo => "pharo",
-    }
+pub(super) fn model_language(lang: &Language) -> &str {
+    lang.id()
 }
 
 /// The graph of a unit, with its model and what the build reported.
@@ -38,7 +34,7 @@ pub(super) struct Built {
 /// index from cached documents (see `BuildOptions::from_cache`).
 pub(super) fn build(
     root: &Path,
-    lang: Language,
+    lang: &Language,
     opts: &Options,
     from_cache: bool,
     progress: &dyn Fn(Progress),

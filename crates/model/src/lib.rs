@@ -9,12 +9,20 @@
 //! Membership: placements are per top-level type (class, interface, enum,
 //! function). A method, field or constructor belongs to the cell of its owner
 //! type: the nearest enclosing type entity. Relations of members are
-//! aggregated on their owners.
+//! aggregated on their owners. A Rust `impl` block is not a type of its own:
+//! its methods and relations (`impl Trait for Type` included) count on `Type`.
+//!
+//! Languages: each entity is classified by the rules of its own language, so a
+//! Model of several languages gives one matrix. Rust, Java, TypeScript and
+//! Pharo have dedicated rules; any other language gets the generic tier
+//! (Model containers, module domains, path-based layers). Which tier each
+//! language got is in `Classification::languages` and `Matrix::languages`.
+//! [`builtin_rules_for`] gives the built-in rules of every language of a Model.
 //!
 //! ```no_run
-//! use structure_model::{builtin_rules, classify, matrix, Lens, Language};
+//! use structure_model::{builtin_rules_for, classify, matrix, Lens};
 //! # fn host(model: &model_core::Model) -> Result<(), structure_model::StructureError> {
-//! let rules = builtin_rules(Language::Java)?;
+//! let rules = builtin_rules_for(model)?;
 //! let cls = classify(model, &rules, Lens::LayerDomain)?;
 //! let m = matrix(model, &cls)?;
 //! # let _ = m; Ok(()) }
@@ -34,7 +42,7 @@ pub use api::{GraphOptions, ViewEdge, ViewGraph, ViewNode, classify, graph, matr
 pub use error::StructureError;
 pub use impact::{Project, impact_kinds, reach};
 pub use model_core::Model;
-pub use rules::{builtin_rules, parse_rules};
+pub use rules::{builtin_rules, builtin_rules_for, parse_rules};
 
 pub use model_analysis::{Direction, PropagateOptions};
 pub use structure_classify::classify::RuleSet;
@@ -42,5 +50,6 @@ pub use structure_classify::classify::RuleSet;
 pub use structure_classify::lens::Lens;
 pub use structure_ir::ir::Language;
 pub use structure_ir::model::{
-    Cell, Classification, DomainNode, EdgeGroup, KindEdge, LayerDef, LayerId, Matrix, Placement,
+    Cell, Classification, DomainNode, EdgeGroup, KindEdge, LanguageReport, LanguageTier, LayerDef,
+    LayerId, Matrix, Placement,
 };

@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 
-use super::{Analysis, rules_for};
-use crate::classify::classify;
+use super::{Analysis, classify_unit, rules_for};
 use crate::ir::{Edge, Graph, Language};
 use crate::layers::Layers;
 use crate::matrix;
@@ -23,7 +22,7 @@ use structure_classify::merge::{MergedClassification, merge_layers};
 pub fn reclassify(a: &Analysis) -> anyhow::Result<Analysis> {
     let (classification, layers) = match a.roots.as_slice() {
         [] => bail!("no project root in the analysis"),
-        [root] => classify_root(&a.graph, root, a.graph.language)?,
+        [root] => classify_root(&a.graph, root, &a.graph.language)?,
         roots => {
             let projects = &a.matrix.projects;
             if projects.len() != roots.len() {
@@ -38,8 +37,8 @@ pub fn reclassify(a: &Analysis) -> anyhow::Result<Analysis> {
             for (root, p) in roots.iter().zip(projects) {
                 // One root at a time: its part of the graph is copied while
                 // it is classified, never the whole graph.
-                let part = root_graph(&a.graph, &p.name, root, p.language);
-                let (cls, layers) = classify_root(&part, root, p.language)
+                let part = root_graph(&a.graph, &p.name, root, &p.language);
+                let (cls, layers) = classify_root(&part, root, &p.language)
                     .with_context(|| format!("project {}", p.name))?;
                 let sizes = domain_sizes(&part, &cls);
                 merged.add(&p.name, cls, sizes);
@@ -77,17 +76,16 @@ pub fn reclassify(a: &Analysis) -> anyhow::Result<Analysis> {
 fn classify_root(
     graph: &Graph,
     root: &Path,
-    lang: Language,
+    lang: &Language,
 ) -> anyhow::Result<(Classification, Layers)> {
     let rules = rules_for(root, lang)?;
-    let sep = crate::lang::pure(lang).module_separator();
-    Ok((classify(graph, &rules, sep), rules.layers()))
+    Ok((classify_unit(graph, &rules, lang), rules.layers()))
 }
 
 /// The part of a merged graph that came from project `name`, with its ids and
 /// files as the single-root analysis had them. Http and Rpc edges are left
 /// out: they are linked on the merged graph and classification ignores them.
-fn root_graph(graph: &Graph, name: &str, root: &Path, language: Language) -> Graph {
+fn root_graph(graph: &Graph, name: &str, root: &Path, language: &Language) -> Graph {
     let pre = format!("{name}::");
     let dir = format!("{name}/");
     let local = |id: &str| -> Option<String> {
@@ -125,7 +123,7 @@ fn root_graph(graph: &Graph, name: &str, root: &Path, language: Language) -> Gra
         .collect();
     Graph {
         root: root.display().to_string(),
-        language,
+        language: language.clone(),
         symbols,
         edges,
     }
