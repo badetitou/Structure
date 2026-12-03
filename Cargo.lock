@@ -892,6 +892,7 @@ dependencies = [
  "structure-ir",
  "structure-lang",
  "toml",
+ "ts-rs",
 ]
 
 [[package]]
@@ -974,11 +975,13 @@ dependencies = [
  "model-lang-typescript",
  "model-treesitter",
  "serde",
+ "serde_json",
  "structure-classify",
  "structure-ir",
  "structure-lang",
  "thiserror 2.0.21",
  "toml",
+ "ts-rs",
 ]
 
 [[package]]

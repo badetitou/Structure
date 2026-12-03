@@ -4,7 +4,12 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+# TypeScript declarations of the rules (ts-rs); forwards `structure-ir/ts`.
+ts = ["dep:ts-rs", "structure-ir/ts"]
+
 [dependencies]
+ts-rs = { workspace = true, optional = true }
 structure-ir = { path = "../ir" }
 anyhow.workspace = true
 rayon.workspace = true

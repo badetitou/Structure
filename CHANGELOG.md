@@ -9,6 +9,19 @@ browser extension and attaches it to the GitHub release.
 
 ### Added
 
+- `structure_model::classify_with(model, rules, lens, source)`: `classify` with a source
+  reader, so TypeScript class decorators (`@Component`, `@Injectable`) place classes. Model
+  0.11 records decorators on endpoints only; see `docs/upstream/model-class-decorators.md`
+  for the issue to file upstream, after which the reader becomes unnecessary.
+- `structure_model::impact(&Model, &Classification, changed_keys, &Propagation)` returns an
+  `ImpactResult`: changed entities and cells, impacted cells and reached entities with their
+  distance, and the changed keys that name no placed entity. Sorted, deterministic.
+  `Propagation`, `Direction` and `PropagateOptions` are re-exported.
+- `ViewGraph`, `ViewNode`, `ViewEdge` and `ImpactResult` are serde types. Feature `ts` of
+  `structure-model` (and of `structure-classify`) derives TypeScript for them and for
+  `RuleSet`, `Rule`, `DomainSpec`, `Classification` and `Placement`, and forwards
+  `structure-ir/ts`.
+- The `classify + matrix + graph` benchmark runs on 3 000 entities (about 8 ms).
 - `structure-model` classifies every language the Model holds instead of failing with
   `STRUCTURE_LANGUAGE_UNSUPPORTED`. Classification is per entity language: a mixed Rust +
   TypeScript Model no longer classifies Rust as TypeScript.
@@ -29,6 +42,8 @@ browser extension and attaches it to the GitHub release.
 
 ### Changed
 
+- Breaking (Rust API): `ViewNode::kind` is a `String`, and `structure_model::Direction` is now
+  the impact direction (`model-analysis`'s is `ModelDirection`).
 - Breaking (Rust API): `structure_ir::ir::Language` is no longer `Copy` and gains `Rust` and
   `Other(id)`; `structure_lang::frontend` takes `&Language` and returns an `Option`.
   The JSON form of the existing languages is unchanged.

@@ -16,6 +16,7 @@ use structure_ir::ir::{EdgeKind, Graph, Symbol, SymbolKind};
 use structure_ir::model::{Classification, DomainNode, LayerDef, LayerId, Placement};
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
     /// Must be a declared layer (see [`RuleSet::layers`]).
@@ -53,6 +54,7 @@ pub struct Rule {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Strategy {
     /// Symbol name minus `strip_suffixes`.
@@ -76,6 +78,7 @@ pub enum Strategy {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct DomainSpec {
     #[serde(default)]
@@ -124,6 +127,7 @@ impl Default for DomainSpec {
 
 /// A `[[layer]]` entry: a matrix row, sorted by `order` (top to bottom).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct LayerDecl {
     pub id: LayerId,
@@ -134,6 +138,7 @@ pub struct LayerDecl {
 
 /// Settings of one language (`[language.<id>]`), overriding the rule set's.
 #[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct LanguageRules {
     /// Default domain spec of this language (replaces the file-wide `[domain]`).
@@ -142,6 +147,7 @@ pub struct LanguageRules {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct RuleSet {
     /// Declared layers; `unknown` is implicit and always last.
