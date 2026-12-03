@@ -7,6 +7,47 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- `structure --version` prints the version and exits.
+- `structure analyze --members` lists the top-level symbols of each cell (`cells[].members`).
+- New crate `structure-model`: the library over a `model_core::Model`. `classify`,
+  `matrix` (membership, `kind_edges` by relation kind, `members`), `graph` (view graph
+  with cell ids), `impact` (propagation with `model-analysis`, projected onto cells),
+  `parse_rules` and `builtin_rules`. Errors are `StructureError` with stable codes
+  (`STRUCTURE_RULES_PARSE`, `STRUCTURE_LENS_UNKNOWN`, `STRUCTURE_LANGUAGE_UNSUPPORTED`,
+  `STRUCTURE_ANALYSIS`). Benchmark: classify + matrix on ~3 000 entities, about 5 ms.
+- Wire types: `Classification.layers`, `Cell.members`, `Matrix.kind_edges` (`KindEdge`);
+  all additive, omitted from JSON when empty.
+
+### Changed
+
+- `LayerId` is ordered (`Ord`), so it can key maps.
+- `model-*` dependencies pinned to 0.11.0.
+- Breaking: each project is built by `model-factory` (SCIP indexing and reuse,
+  tree-sitter extraction, linking), and the classifier reads its graph from the
+  Model. Symbol ids are Model keys (`model java . . p/Svc#`) instead of
+  package-qualified names; SCIP analyses already used SCIP ids.
+- GWT RPC services and methods are matched by qualified name and method name
+  (GWT does not overload remote methods); the stats no longer count non-service
+  `X.Util` receivers as maybe-calls.
+- A TypeScript class whose methods issue HTTP requests counts as using
+  `HttpClient`, since Model does not record constructor parameter types.
+- The wasm analysis of a pull request runs on an in-memory Model
+  (`structure-model`), with TypeScript decorators read from the sources.
+- Impact propagation runs on `model-analysis` in the app, the pipeline's history
+  impacts and the wasm analysis (`structure-model::reach`). Cross-project links (HTTP,
+  GWT RPC) are followed between the Models. `structure-highlight::highlight` takes
+  the reach as a callback, and its Graph-based `propagate` is removed. Each
+  analysis keeps its Models in memory.
+
+### Removed
+
+- Crates `structure-lang-java`, `structure-lang-ts`, `structure-lang-pharo` and
+  `structure-scip`: the frontends and the SCIP reader are replaced by
+  `model-factory` and the `model-*` crates. `structure-lang` is now the
+  detection-only registry.
+
 ## [0.3.5] - 2026-12-04
 
 ### Changed

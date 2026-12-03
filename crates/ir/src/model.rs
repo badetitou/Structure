@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 /// Layer identifier, the snake_case name used in rules, cells and cell ids
 /// (e.g. `business`). The known layers and their order are [`LayerDef`]s.
 /// A newtype: serde reads and writes it as the bare string.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct LayerId(pub String);
 
@@ -66,6 +66,10 @@ pub struct Placement {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Classification {
     pub placements: BTreeMap<String, Placement>,
+    /// Layer definitions of the rules that produced `placements`, so a matrix
+    /// can be built from the classification alone (omitted when empty).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<LayerDef>,
     /// Module tree, present when domains come from modules (see `Strategy::Auto`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub domain_tree: Option<Vec<DomainNode>>,
@@ -120,6 +124,11 @@ pub struct Matrix {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rpc_edges: Vec<EdgeGroup>,
     pub stats: Stats,
+    /// Relation counts between two cells, split by relation kind (e.g.
+    /// `call`, `uses`, `extends`, `implements`, `remote:http`). Filled only
+    /// when requested (`structure-model`); omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kind_edges: Vec<KindEdge>,
     /// Things the user should know about this analysis (indexing failed,
     /// stale index...). Omitted from JSON when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -152,6 +161,11 @@ pub struct Cell {
     /// Number of top-level symbols; the list is `matrix::cell_symbols_in`
     /// (the `cell_symbols` command).
     pub size: usize,
+    /// Ids of the top-level symbols in the cell, sorted. Filled only when
+    /// membership is requested (`analyze --members`, `structure-model`);
+    /// omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<String>,
 }
 
 impl Cell {
@@ -200,6 +214,17 @@ pub struct SymbolGraph {
     pub edges: Vec<EdgeGroup>,
     pub total_symbols: usize,
     pub total_edges: usize,
+}
+
+/// Aggregated edges from one cell to another, for one relation kind.
+/// `from` and `to` are indices into `Matrix::cells`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct KindEdge {
+    pub from: usize,
+    pub to: usize,
+    pub kind: String,
+    pub weight: u32,
 }
 
 /// Directed edges from one indexed source; indices refer to the symbols or

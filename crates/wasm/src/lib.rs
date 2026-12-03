@@ -84,6 +84,7 @@ pub fn detect_languages<'a>(
 
 /// One language of the PR analysed alone.
 struct Part {
+    model: structure_model::Model,
     graph: Graph,
     classification: Classification,
     layers: Layers,
@@ -96,8 +97,15 @@ fn analyze_language(
     project: &str,
     files: &[(String, String)],
 ) -> anyhow::Result<Part> {
-    let mut warnings = Vec::new();
-    let graph = lang.parse_sources(project, files, &mut warnings)?.graph;
+    let warnings = Vec::new();
+    let model = structure_model::model_from_sources(lang.language(), files)
+        .with_context(|| format!("parsing {project}"))?;
+    let texts: std::collections::HashMap<&str, &str> = files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    let graph =
+        structure_model::to_graph_with(&model, &|file| texts.get(file).map(|t| (*t).to_string()))?;
     let (toml, name) = lang.default_rules();
     let rules = RuleSet::from_embedded(toml, name).context("loading default rules")?;
     let classification = classify(&graph, &rules, lang.module_separator());
@@ -105,12 +113,37 @@ fn analyze_language(
     let mut matrix = matrix::build(&graph, &classification, &layers, project, 0);
     matrix.warnings = warnings.clone();
     Ok(Part {
+        model,
         graph,
         classification,
         layers,
         matrix,
         warnings,
     })
+}
+
+/// The propagation of an impact over the models of the PR: one entry per
+/// project, its graph-id prefix (`""`, or `<unit>::` in a merged analysis).
+fn reach_over<'a>(
+    models: &'a [(String, structure_model::Model)],
+    graph: &'a Graph,
+    cls: &'a Classification,
+) -> impl Fn(&[String], &structure_ir::highlight::Propagation) -> Result<BTreeMap<String, u32>, String>
++ 'a {
+    move |seeds, propagation| {
+        let projects: Vec<structure_model::Project> = models
+            .iter()
+            .map(|(prefix, model)| structure_model::Project { prefix, model })
+            .collect();
+        let links: Vec<(String, String)> = graph
+            .edges
+            .iter()
+            .filter(|e| e.kind.is_remote())
+            .map(|e| (e.from.clone(), e.to.clone()))
+            .collect();
+        structure_model::reach(&projects, &links, cls, seeds, propagation)
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// Analyse the sources of a PR head (`(path, content)`) against its unified
@@ -134,12 +167,14 @@ pub fn analyze_pr(
     let changes = changes_from_diff(diff);
     if let [lang] = langs.as_slice() {
         let part = analyze_language(structure_lang::frontend(*lang), project, files)?;
+        let models = vec![(String::new(), part.model)];
         let mut impact = impact::compute(
             &part.graph,
             &part.classification,
             &changes,
             base,
             Some(head),
+            &reach_over(&models, &part.graph, &part.classification),
         );
         impact.warnings = part.warnings;
         impact.matrix = Some(part.matrix);
@@ -174,7 +209,9 @@ pub fn analyze_pr(
     let mut merged = MergedClassification::default();
     let mut projects = Vec::with_capacity(parts.len());
     let mut warnings = Vec::new();
+    let mut models: Vec<(String, structure_model::Model)> = Vec::with_capacity(parts.len());
     for (name, part) in names.iter().zip(parts) {
+        models.push((format!("{name}::"), part.model));
         projects.push(Project {
             name: name.clone(),
             root: project.to_string(),
@@ -202,7 +239,14 @@ pub fn analyze_pr(
             })
         })
         .collect();
-    let mut impact = impact::compute(&graph, &classification, &unit_changes, base, Some(head));
+    let mut impact = impact::compute(
+        &graph,
+        &classification,
+        &unit_changes,
+        base,
+        Some(head),
+        &reach_over(&models, &graph, &classification),
+    );
     let mut changed: Vec<String> = changes.into_iter().map(|c| c.file).collect();
     changed.sort();
     changed.dedup();
@@ -235,6 +279,18 @@ mod tests {
         matrix::cell_of(&a.graph, &a.classification, id).expect("cell")
     }
 
+    /// The cell of the symbol whose Model key ends with `suffix` (`p/Svc#`).
+    fn cell_named(a: &Analysis, suffix: &str) -> String {
+        let id = a
+            .graph
+            .symbols
+            .iter()
+            .map(|s| s.id.as_str())
+            .find(|id| id.ends_with(suffix))
+            .expect("symbol");
+        cell_of(a, id)
+    }
+
     #[test]
     fn java_changed_and_impacted() {
         let files = vec![
@@ -255,8 +311,8 @@ mod tests {
             "h",
         )
         .unwrap();
-        let svc = cell_of(&a, "p.Svc");
-        let ctl = cell_of(&a, "p.Ctl");
+        let svc = cell_named(&a, "p/Svc#");
+        let ctl = cell_named(&a, "p/Ctl#");
         assert_ne!(svc, ctl);
         assert!(a.impact.changed_cells.contains(&svc));
         assert!(a.impact.impacted_cells.iter().any(|c| c.id == ctl));
@@ -312,13 +368,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(a.graph.language, structure_ir::ir::Language::Pharo);
-        let item = cell_of(&a, "DmItem");
+        let item = cell_named(&a, "DmItem#");
         assert!(a.impact.changed_cells.contains(&item));
         assert!(
             a.impact
                 .impacted_cells
                 .iter()
-                .any(|c| c.id == cell_of(&a, "DmPresenter"))
+                .any(|c| c.id == cell_named(&a, "DmPresenter#"))
         );
     }
 
@@ -395,7 +451,12 @@ mod tests {
                 ("demo (typescript)", Language::TypeScript)
             ]
         );
-        assert!(a.graph.symbols.iter().any(|s| s.id == "demo (java)::p.Svc"));
+        assert!(
+            a.graph
+                .symbols
+                .iter()
+                .any(|s| s.id == "demo (java)::model java . . p/Svc#")
+        );
         assert!(
             a.graph
                 .symbols
@@ -413,7 +474,7 @@ mod tests {
         assert!(changed.contains("demo (typescript)/"), "{changed}");
         assert_eq!(a.impact.changed_cells, [changed]);
         assert!(!a.impact.impacted_cells.is_empty());
-        let java_cell = cell_of(&a, "demo (java)::p.Svc");
+        let java_cell = cell_of(&a, "demo (java)::model java . . p/Svc#");
         assert!(!a.impact.impacted_cells.iter().any(|c| c.id == java_cell));
         assert!(m.cells.iter().any(|c| c.id == java_cell));
     }

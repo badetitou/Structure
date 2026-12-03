@@ -1,57 +1,19 @@
 //! Pure language registry: what differs per language and needs neither a
-//! process nor a filesystem (source recognition, parsing of in-memory sources,
-//! embedded default rules, module separator). Shared by `structure-core`
-//! (which adds the native parts: marker detection, indexer, parsing from disk)
-//! and `structure-wasm`.
+//! process nor a filesystem: source recognition, embedded default rules and
+//! the module separator. Parsing is `model-lang-*` (through `structure-model`),
+//! so this crate has no parser of its own. Shared by `structure-core` (which
+//! adds the marker detection) and `structure-wasm`.
 //!
-//! A new language needs a `Language` variant in `structure-ir`, a parser crate,
-//! one [`Frontend`] implementation here with its `rules/<lang>.toml`, one
-//! `static` and one line in [`all`] and one arm in [`frontend`]; then
-//! regenerate the browser extension's copy of the extensions
-//! (`app/ui/src/extension/sources.generated.ts`, checked by a `structure-wasm`
-//! test that says how).
+//! A new language needs a `Language` variant in `structure-ir`, one
+//! [`Frontend`] implementation here with its `rules/<lang>.toml`, one `static`,
+//! one line in [`all`] and one arm in [`frontend`].
 //!
 //! The default rules are kept as plain strings: validating them needs
-//! `structure-classify`, which only dev-depends on this crate (its tests take
-//! the rules from here), so the check lives on the classify side.
+//! `structure-classify`, which only dev-depends on this crate, so the check
+//! lives on the classify side.
 
 use anyhow::bail;
-use structure_ir::ir::{Graph, Language, ParseStat};
-
-/// Result of parsing a project: its graph and the parser's own counters
-/// (empty for most languages; Pharo reports its resolved/unresolved sends).
-#[derive(Debug, Clone, PartialEq)]
-pub struct ParseOutput {
-    pub graph: Graph,
-    pub stats: Vec<ParseStat>,
-}
-
-impl ParseOutput {
-    /// A graph without stats.
-    pub fn new(graph: Graph) -> Self {
-        ParseOutput {
-            graph,
-            stats: Vec::new(),
-        }
-    }
-}
-
-impl From<structure_lang_pharo::Parsed> for ParseOutput {
-    fn from(p: structure_lang_pharo::Parsed) -> Self {
-        let stat = |name, value| ParseStat {
-            group: "sends",
-            name,
-            value,
-        };
-        ParseOutput {
-            graph: p.graph,
-            stats: vec![
-                stat("resolved", p.stats.resolved),
-                stat("unresolved", p.stats.unresolved),
-            ],
-        }
-    }
-}
+use structure_ir::ir::Language;
 
 pub trait Frontend: Sync {
     /// Serialized identifier of the language.
@@ -61,14 +23,6 @@ pub trait Frontend: Sync {
     /// Whether `path` (`/`-separated) counts as a source of this language
     /// when detecting the language of a set of paths ([`detect_by_paths`]).
     fn is_source(&self, path: &str) -> bool;
-    /// Parse in-memory `(path, content)` sources of `project` into a graph
-    /// and stats, pushing soft problems into `warnings`.
-    fn parse_sources(
-        &self,
-        project: &str,
-        files: &[(String, String)],
-        warnings: &mut Vec<String>,
-    ) -> anyhow::Result<ParseOutput>;
     /// Embedded default rules: `(toml, display name)`.
     fn default_rules(&self) -> (&'static str, &'static str);
     /// Separator of module paths in symbol ids (domain inference).
@@ -88,15 +42,6 @@ impl Frontend for JavaFrontend {
 
     fn is_source(&self, path: &str) -> bool {
         path.ends_with(".java")
-    }
-
-    fn parse_sources(
-        &self,
-        project: &str,
-        files: &[(String, String)],
-        warnings: &mut Vec<String>,
-    ) -> anyhow::Result<ParseOutput> {
-        structure_lang_java::parse_sources(project, files, warnings).map(ParseOutput::new)
     }
 
     fn default_rules(&self) -> (&'static str, &'static str) {
@@ -123,15 +68,6 @@ impl Frontend for TypeScriptFrontend {
         path.ends_with(".ts") || path.ends_with(".tsx")
     }
 
-    fn parse_sources(
-        &self,
-        project: &str,
-        files: &[(String, String)],
-        _warnings: &mut Vec<String>,
-    ) -> anyhow::Result<ParseOutput> {
-        structure_lang_ts::parse_sources(project, files).map(ParseOutput::new)
-    }
-
     fn default_rules(&self) -> (&'static str, &'static str) {
         (
             include_str!("../rules/typescript.toml"),
@@ -156,16 +92,7 @@ impl Frontend for PharoFrontend {
     }
 
     fn is_source(&self, path: &str) -> bool {
-        structure_lang_pharo::is_tonel_source(path)
-    }
-
-    fn parse_sources(
-        &self,
-        project: &str,
-        files: &[(String, String)],
-        warnings: &mut Vec<String>,
-    ) -> anyhow::Result<ParseOutput> {
-        Ok(structure_lang_pharo::parse_sources(project, files, warnings).into())
+        model_lang_pharo::is_tonel_source(path)
     }
 
     fn default_rules(&self) -> (&'static str, &'static str) {
@@ -298,10 +225,6 @@ mod tests {
             detect_by_paths(["a.ts", "src/P/C.class.st"]).unwrap(),
             Language::TypeScript
         );
-        assert_eq!(
-            detect_by_paths(["src/P/C.class.st", "README.md"]).unwrap(),
-            Language::Pharo
-        );
     }
 
     #[test]
@@ -311,39 +234,5 @@ mod tests {
             err.to_string(),
             "no supported sources: expected .java, .ts, .tsx or .st files"
         );
-    }
-
-    #[test]
-    fn parses_in_memory_sources() {
-        let files = vec![(
-            "src/main/java/p/A.java".to_string(),
-            "package p;\npublic class A {}\n".to_string(),
-        )];
-        let out = frontend(Language::Java)
-            .parse_sources("demo", &files, &mut Vec::new())
-            .unwrap();
-        assert_eq!(out.graph.language, Language::Java);
-        assert!(out.graph.symbols.iter().any(|s| s.id == "p.A"));
-        assert!(out.stats.is_empty());
-    }
-
-    #[test]
-    fn pharo_reports_send_stats() {
-        let files = vec![(
-            "src/P/A.class.st".to_string(),
-            "Class { #name : 'A', #superclass : 'Object', #category : 'P' }\n\
-             A >> foo [ ^ self bar ]\n\
-             A >> bar [ ^ x baz ]\n"
-                .to_string(),
-        )];
-        let out = frontend(Language::Pharo)
-            .parse_sources("demo", &files, &mut Vec::new())
-            .unwrap();
-        let stat = |name, value| ParseStat {
-            group: "sends",
-            name,
-            value,
-        };
-        assert_eq!(out.stats, vec![stat("resolved", 1), stat("unresolved", 1)]);
     }
 }

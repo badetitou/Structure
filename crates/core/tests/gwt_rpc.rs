@@ -63,7 +63,13 @@ fn single_root_produces_rpc_edges_and_matrix_groups() {
         .filter(|e| e.kind == EdgeKind::remote(protocol::GWT_RPC))
         .map(|e| (e.from.as_str(), e.to.as_str()))
         .collect();
-    assert_eq!(rpc, [("c.Page#run(0)", "s.SvcImpl#go(1)")]);
+    assert_eq!(
+        rpc,
+        [(
+            "model java . . c/Page#run().",
+            "model java . . s/SvcImpl#go()."
+        )]
+    );
     assert_eq!(a.matrix.rpc_edges.len(), 1, "{:?}", a.matrix.rpc_edges);
     assert!(a.matrix.http_edges.is_empty());
     // Not an HTTP or call/uses edge.
@@ -101,8 +107,8 @@ fn two_roots_link_once_across_projects() {
         .filter(|e| e.kind == EdgeKind::remote(protocol::GWT_RPC))
         .collect();
     assert_eq!(rpc.len(), 1, "{rpc:?}");
-    assert!(rpc[0].from.ends_with("::c.Page#run(0)"), "{rpc:?}");
-    assert!(rpc[0].to.ends_with("::s.SvcImpl#go(1)"), "{rpc:?}");
+    assert!(rpc[0].from.ends_with("c/Page#run()."), "{rpc:?}");
+    assert!(rpc[0].to.ends_with("s/SvcImpl#go()."), "{rpc:?}");
     assert_eq!(a.matrix.rpc_edges.len(), 1);
     let _ = std::fs::remove_dir_all(&front);
     let _ = std::fs::remove_dir_all(&back);

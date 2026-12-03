@@ -4,7 +4,7 @@
 
 mod index;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use structure_ir::ir::Graph;
 use structure_ir::model::{Cell, Classification};
 
@@ -14,13 +14,20 @@ pub use structure_ir::highlight::{
     Propagation, Role, Seed, SourceInfo,
 };
 
+/// Propagation of a highlight: the placed top-level symbols (graph ids)
+/// reached from the top-level `seeds` (graph ids) along a [`Propagation`],
+/// with their distance; seeds excluded. Provided by the caller, which owns the
+/// model (see `structure-model`'s `reach`); an error is reported as a warning.
+pub type Reach<'a> = &'a dyn Fn(&[String], &Propagation) -> Result<BTreeMap<String, u32>, String>;
+
 /// Highlight of `request` on `graph`; `index` must have been built from `graph`.
-/// The composition of [`resolve`], [`propagate`] and [`aggregate`].
+/// The composition of [`resolve`], `reach` and [`aggregate`].
 pub fn highlight(
     graph: &Graph,
     cls: &Classification,
     index: &HighlightIndex,
     request: &HighlightRequest,
+    reach: Reach,
 ) -> Highlight {
     let mut seeds: BTreeMap<u32, Role> = BTreeMap::new();
     let mut unresolved = Vec::new();
@@ -43,8 +50,14 @@ pub fn highlight(
         }
     }
     let id = |i: u32| graph.symbols[i as usize].id.clone();
-    let seed_set: BTreeSet<u32> = seeds.keys().copied().collect();
-    let reached = propagate(index, &seed_set, request.propagate);
+    let seed_ids: Vec<String> = seeds.keys().map(|&i| id(i)).collect();
+    let reached = match reach(&seed_ids, &request.propagate) {
+        Ok(reached) => reached,
+        Err(e) => {
+            warnings.push(format!("impact propagation failed: {e}"));
+            BTreeMap::new()
+        }
+    };
     let mut symbols: Vec<HighlightedSymbol> = seeds
         .iter()
         .map(|(&i, &role)| HighlightedSymbol {
@@ -52,8 +65,8 @@ pub fn highlight(
             role,
             distance: 0,
         })
-        .chain(reached.into_iter().map(|(i, distance)| HighlightedSymbol {
-            id: id(i),
+        .chain(reached.into_iter().map(|(id, distance)| HighlightedSymbol {
+            id,
             role: Role::Reached,
             distance,
         }))
@@ -190,37 +203,6 @@ fn named(
         })
         .map(|(i, _)| i as u32)
         .collect()
-}
-
-/// Propagate step: breadth-first from the top-level `seeds` along
-/// `propagation.direction`, at most `max_depth` edges away. Returns every
-/// reached top-level symbol that is not a seed, with its shortest distance
-/// (>= 1) from any seed.
-pub fn propagate(
-    index: &HighlightIndex,
-    seeds: &BTreeSet<u32>,
-    propagation: Propagation,
-) -> BTreeMap<u32, u32> {
-    let next = |t: u32| match propagation.direction {
-        Direction::Callers => index.callers_of(t),
-        Direction::Callees => index.callees_of(t),
-        Direction::None => &[],
-    };
-    let mut dist: BTreeMap<u32, u32> = seeds.iter().map(|&c| (c, 0)).collect();
-    let mut queue: VecDeque<(u32, u32)> = seeds.iter().map(|&c| (c, 0)).collect();
-    while let Some((t, d)) = queue.pop_front() {
-        if propagation.max_depth.is_some_and(|m| d >= m) {
-            continue;
-        }
-        for &n in next(t) {
-            if let std::collections::btree_map::Entry::Vacant(e) = dist.entry(n) {
-                e.insert(d + 1);
-                queue.push_back((n, d + 1));
-            }
-        }
-    }
-    dist.retain(|i, _| !seeds.contains(i));
-    dist
 }
 
 /// Aggregate step: symbols to `layer:domain` cells through the classification.

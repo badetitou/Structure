@@ -2,21 +2,15 @@
 //! classify, build the matrix, compute impact; reclassify an analysis.
 
 mod history;
-mod indexer;
 mod lens;
+mod model_build;
 mod multi;
-mod process;
-mod progress;
 mod reclassify;
-pub mod scip_cache;
 mod snapshot;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub use crate::lang::{DEFAULT_NODE_HEAP_MB, discover_tsconfigs, node_options, ts_index_args};
-pub use crate::lang::{SCIP_JAVA_VERSION, SCIP_TS_VERSION};
 pub use history::{history, impact};
-pub use indexer::{ensure_index, ensure_index_with_progress};
 pub use lens::{LensData, LensView, lens_cells};
 pub use multi::{analyze_many, expand_roots};
 pub use reclassify::{reclassify, rules_stamp, rules_stamp_of};
@@ -29,16 +23,14 @@ use std::time::Instant;
 
 use anyhow::{Context, bail};
 
-use crate::bridge;
 use crate::classify::{RuleSet, classify};
+use crate::highlight::Propagation;
 use crate::impact::ImpactIndex;
 use crate::ir::{Graph, Language};
 use crate::layers::Layers;
-use crate::link::LinkStats;
 use crate::matrix;
 use crate::metrics::Metrics;
 use crate::model::{Classification, Matrix, Progress};
-use model_scip as scip;
 
 pub const DEFAULT_INDEXER_TIMEOUT_SECS: u64 = 600;
 
@@ -89,7 +81,6 @@ pub struct Analysis {
     pub roots: Vec<PathBuf>,
     pub classification: Classification,
     pub matrix: Matrix,
-    pub link_stats: Option<LinkStats>,
     /// Cross-project linker runs worth reporting, in registry order (see
     /// [`crate::linker::run`]): HTTP only with several roots, GWT RPC when the
     /// graph has RPC calls.
@@ -99,6 +90,9 @@ pub struct Analysis {
     /// Declared layers of the rules used (merged across roots, see
     /// [`analyze_many`]); the matrix only lists the ones it places symbols in.
     pub layers: Layers,
+    /// The models the graph was read from, one per project: a project's model
+    /// keys are the graph ids without its `prefix` (see [`ProjectModel`]).
+    pub models: Vec<ProjectModel>,
     /// Built from `graph` on the first impact (see [`Analysis::impact_index`]);
     /// shared with every analysis holding the same `graph` ([`reclassify`]).
     impact_index: Arc<OnceLock<ImpactIndex>>,
@@ -107,7 +101,52 @@ pub struct Analysis {
     lenses: Arc<lens::LensCache>,
 }
 
+/// The model of one project of an analysis. Graph ids of its symbols are its
+/// model keys prefixed by `prefix`: empty for one project, `<name>::` in a
+/// merged analysis.
+#[derive(Clone)]
+pub struct ProjectModel {
+    pub prefix: String,
+    pub model: Arc<structure_model::Model>,
+}
+
+impl std::fmt::Debug for ProjectModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProjectModel")
+            .field("prefix", &self.prefix)
+            .field("entities", &self.model.entity_count())
+            .finish()
+    }
+}
+
 impl Analysis {
+    /// Propagation of an impact over the models and the cross-project links
+    /// of this analysis (see `structure_model::reach`): the callback of
+    /// [`impact::compute_with`].
+    pub fn reach(
+        &self,
+        seeds: &[String],
+        propagation: &Propagation,
+    ) -> Result<std::collections::BTreeMap<String, u32>, String> {
+        let projects: Vec<structure_model::Project> = self
+            .models
+            .iter()
+            .map(|p| structure_model::Project {
+                prefix: &p.prefix,
+                model: &p.model,
+            })
+            .collect();
+        let links: Vec<(String, String)> = self
+            .graph
+            .edges
+            .iter()
+            .filter(|e| e.kind.is_remote())
+            .map(|e| (e.from.clone(), e.to.clone()))
+            .collect();
+        structure_model::reach(&projects, &links, &self.classification, seeds, propagation)
+            .map_err(|e| e.to_string())
+    }
+
     /// Stats of the HTTP linker, if it ran (several roots).
     pub fn http_stats(&self) -> Option<&crate::http_link::HttpLinkStats> {
         crate::linker::http_stats(&self.remote_links)
@@ -175,9 +214,6 @@ pub(super) fn structure_dir(root: &Path) -> anyhow::Result<std::path::PathBuf> {
     let common = crate::impact::git(root, &["rev-parse", "--git-common-dir"])?;
     Ok(root.join(common.trim()).join("structure"))
 }
-
-/// Cache key of the indexer whose documents a language reuses.
-pub(super) use crate::lang::scip_cache_tag;
 
 fn project_name(root: &Path) -> String {
     let canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
@@ -261,107 +297,15 @@ fn analyze_unit(
     let lang = unit.language;
     let mut warnings: Vec<String> = Vec::new();
     let mut metrics = Metrics::default();
-    let ran_indexer = std::cell::Cell::new(false);
 
-    step("indexing", 5);
+    step("building model", 5);
     let t = Instant::now();
-    let exts = crate::lang::pure(lang).extensions();
-    let tag = scip_cache_tag(lang);
-    let reuse = opts.use_scip
-        && !opts.reindex
-        && !opts.exact
-        && from_cache
-        && !root.join(&unit.index).is_file();
-    let composed = if reuse {
-        // The cache is only a shortcut: on error, index as usual.
-        scip_cache::compose(root, exts, &tag).unwrap_or_else(|e| {
-            warnings.push(format!("cannot reuse cached SCIP documents: {e:#}"));
-            None
-        })
-    } else {
-        None
-    };
-    let index_path = if composed.is_some() || !opts.use_scip {
-        None
-    } else {
-        ensure_index_with_progress(
-            root,
-            lang,
-            &unit.index,
-            opts,
-            &mut |w| warnings.push(w),
-            &mut |pct, detail| {
-                ran_indexer.set(true);
-                progress(Progress {
-                    step: "indexing".into(),
-                    pct,
-                    detail: Some(detail),
-                })
-            },
-        )?
-    };
-    if let Some(p) = &index_path
-        && let Err(e) = scip_cache::store(root, p, exts, &tag)
-    {
-        warnings.push(format!("cannot cache SCIP documents: {e:#}"));
-    }
-
-    let note = match (
-        opts.use_scip,
-        &composed,
-        index_path.is_some(),
-        ran_indexer.get(),
-    ) {
-        (false, ..) => "skipped (--no-scip)".to_string(),
-        (true, Some((_, c)), ..) => format!("cached documents for {}/{} files", c.covered, c.total),
-        (true, None, false, _) => "no index (tree-sitter only)".into(),
-        (true, None, true, true) => "ran indexer".into(),
-        (true, None, true, false) => format!("reused {}", unit.index),
-    };
-    metrics.phase("indexer", t, Some(&note));
-
-    step("parsing", 35);
-    let t = Instant::now();
-    let parsed = crate::lang::frontend(lang)
-        .parse_project(root, &mut warnings)
-        .with_context(|| format!("parsing {}", root.display()))?;
-    metrics.parse_stats = parsed.stats;
-    let graph = parsed.graph;
-    metrics.phase("parse", t, None);
-
-    step("linking", 60);
-    let t = Instant::now();
-    let loaded = match composed {
-        Some((idx, coverage)) => {
-            warnings.push(coverage.warning());
-            Some(Ok(idx))
-        }
-        None => index_path.map(|p| {
-            scip::load(&p).map_err(|e| anyhow::anyhow!("cannot read {}: {e:#}", p.display()))
-        }),
-    };
-    metrics.phase("scip load", t, None);
-    let t = Instant::now();
-    let (mut graph, link_stats) = match loaded {
-        Some(Ok(idx)) => {
-            metrics.scip_documents = idx.documents.len();
-            metrics.scip_occurrences = idx
-                .documents
-                .iter()
-                .map(|d| d.definitions.len() + d.references.len())
-                .sum();
-            let (g, st) = bridge::link(graph, &idx, lang);
-            (g, Some(st))
-        }
-        Some(Err(e)) => {
-            if opts.exact {
-                return Err(e);
-            }
-            warnings.push(format!("{e}; using tree-sitter only"));
-            (graph, None)
-        }
-        None => (graph, None),
-    };
+    let reuse = !opts.reindex && !opts.exact && from_cache;
+    let built = model_build::build(root, lang, opts, reuse, progress)?;
+    warnings.extend(built.warnings);
+    let model = built.model;
+    let mut graph = built.graph;
+    metrics.phase("model", t, Some(&built.note));
     let remote_links = crate::linker::run(&mut graph, false);
     metrics.phase("link", t, None);
     metrics.record_edges(&graph);
@@ -383,10 +327,13 @@ fn analyze_unit(
 
     Ok(Analysis {
         graph: Arc::new(graph),
+        models: vec![ProjectModel {
+            prefix: String::new(),
+            model,
+        }],
         roots: vec![root.to_path_buf()],
         classification,
         matrix,
-        link_stats,
         remote_links,
         metrics,
         warnings,

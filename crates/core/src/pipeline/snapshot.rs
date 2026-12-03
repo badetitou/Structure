@@ -271,16 +271,28 @@ mod tests {
         // Line 2 is class B in c1 but class A in the working tree (c2).
         let base = format!("{c1}^");
         let imp = impact_at(&root, Some(&base), Some(&c1), &no_scip(), &|_| {}).unwrap();
-        assert_eq!(imp.changed_symbols, vec!["B".to_string()], "{imp:?}");
+        assert_eq!(
+            imp.changed_symbols,
+            vec!["model java . . B#".to_string()],
+            "{imp:?}"
+        );
         assert!(imp.warnings.iter().all(|w| !w.contains("checked out")));
         assert!(imp.matrix.is_some(), "snapshot path carries its matrix");
         // Relative base resolves in the user's repo, not the snapshot's HEAD.
         let imp = impact_at(&root, Some("HEAD~2"), Some(&c1), &no_scip(), &|_| {}).unwrap();
-        assert_eq!(imp.changed_symbols, vec!["B".to_string()], "{imp:?}");
+        assert_eq!(
+            imp.changed_symbols,
+            vec!["model java . . B#".to_string()],
+            "{imp:?}"
+        );
         // c2 only adds a header comment: outside every class, so it marks the
         // whole file (with c1's positions, line 0 would be class A alone).
         let imp = impact_at(&root, Some(&c1), Some(&c2), &no_scip(), &|_| {}).unwrap();
-        assert_eq!(imp.changed_symbols, ["A", "B"], "{imp:?}");
+        assert_eq!(
+            imp.changed_symbols,
+            ["model java . . A#", "model java . . B#"],
+            "{imp:?}"
+        );
         let _ = std::fs::remove_dir_all(&repo);
     }
 
@@ -293,7 +305,11 @@ mod tests {
             .to_string();
         let empty = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
         let imp = impact_at(&root, Some(empty), Some(&c0), &no_scip(), &|_| {}).unwrap();
-        assert_eq!(imp.changed_symbols, vec!["A".to_string()], "{imp:?}");
+        assert_eq!(
+            imp.changed_symbols,
+            vec!["model java . . A#".to_string()],
+            "{imp:?}"
+        );
         let _ = std::fs::remove_dir_all(&repo);
     }
 }

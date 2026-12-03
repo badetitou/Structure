@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 structure-ir = { path = "../ir" }
 structure-lang = { path = "../lang" }
+structure-model = { path = "../model" }
 structure-classify = { path = "../classify" }
 structure-git = { path = "../git" }
 anyhow.workspace = true

@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use crate::scip::ScipIndex;
 use structure_ir::ir::{EdgeKind, Graph, ParseStat, protocol};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -48,11 +47,6 @@ impl Metrics {
             ms: start.elapsed().as_millis() as u64,
             note: note.map(str::to_string),
         });
-    }
-
-    pub fn record_scip(&mut self, idx: &ScipIndex) {
-        self.scip_documents = idx.documents.len();
-        self.scip_occurrences = idx.documents.iter().map(|d| d.occurrences.len()).sum();
     }
 
     /// [`Self::parse_stats`] as text, one line per run of stats sharing a

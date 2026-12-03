@@ -104,6 +104,7 @@ impl MergedClassification {
     pub fn finish(self) -> Classification {
         Classification {
             placements: self.placements,
+            layers: vec![],
             domain_tree: self.any_tree.then_some(self.tree),
         }
     }

@@ -2,6 +2,7 @@
 import type { Cell } from "./Cell";
 import type { DomainNode } from "./DomainNode";
 import type { EdgeGroup } from "./EdgeGroup";
+import type { KindEdge } from "./KindEdge";
 import type { Language } from "./Language";
 import type { LayerDef } from "./LayerDef";
 import type { Project } from "./Project";
@@ -39,6 +40,12 @@ http_edges?: Array<EdgeGroup>,
  * implementation); omitted when empty.
  */
 rpc_edges?: Array<EdgeGroup>, stats: Stats, 
+/**
+ * Relation counts between two cells, split by relation kind (e.g.
+ * `call`, `uses`, `extends`, `implements`, `remote:http`). Filled only
+ * when requested (`structure-model`); omitted when empty.
+ */
+kind_edges?: Array<KindEdge>, 
 /**
  * Things the user should know about this analysis (indexing failed,
  * stale index...). Omitted from JSON when empty.
