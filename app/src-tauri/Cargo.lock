@@ -2106,6 +2106,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "model-refactor"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f518642c25420382a744ad7d34cfb567dacecef1c22ec0a724ca4e4facb3862a"
+dependencies = [
+ "model-core",
+ "model-diff",
+ "model-refactor-ops",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "model-refactor-ops"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b879dcc6415db63ef3f8d122d1f6cf6e7f33a1d663b40ff49337254f777f37bd"
+dependencies = [
+ "model-core",
+ "model-diff",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "model-scip"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3528,6 +3555,7 @@ dependencies = [
  "model-lang-java",
  "model-lang-pharo",
  "model-lang-typescript",
+ "model-refactor",
  "model-treesitter",
  "serde",
  "structure-classify",

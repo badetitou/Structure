@@ -320,6 +320,8 @@ interface Impact {
   impacted_symbols: ImpactedSymbol[];
   warnings?: string[];
   matrix?: Matrix;                    // only when `head` was analysed in its snapshot
+  refactorings?: Refactorings;        // pull-request analysis (browser extension) only;
+                                      // see app/ui/src/generated/Refactorings.ts
 }
 interface ImpactedCell { id: string; distance: number }
 interface ImpactedSymbol { id: string; distance: number }

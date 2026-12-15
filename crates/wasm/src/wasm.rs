@@ -1,14 +1,17 @@
 //! JS glue. `files` is a JSON string `[{"path": "...", "content": "..."}]`.
 //!
 //! ```js
-//! const a = new PrAnalysis(filesJson, diff, project, base, head); // throws on error
+//! // Why the base cannot be rebuilt from the diff, else undefined: then fetch
+//! // the base sources and pass them (same JSON shape) as the last argument.
+//! const problem = base_problem(filesJson, diff);
+//! const a = new PrAnalysis(filesJson, diff, project, base, head, baseJson); // throws on error
 //! const impact = a.impact();                     // Impact JSON string, with `matrix`
 //! const syms = a.cell_symbols(cellsJson, 0, 50); // CellSymbols JSON string;
 //!                                                // cellsJson = '["entry:order", ...]'
 //! const graph = a.symbol_graph(5000);            // SymbolGraph JSON string
 //! ```
 
-use crate::{Analysis, analyze_pr};
+use crate::{Analysis, BaseInput, analyze_pr, base_from_diff};
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 
@@ -20,6 +23,19 @@ struct FileIn {
 
 fn err<E: std::fmt::Display>(e: E) -> JsError {
     JsError::new(&format!("{e:#}"))
+}
+
+fn parse_files(json: &str) -> Result<Vec<(String, String)>, JsError> {
+    let files: Vec<FileIn> = serde_json::from_str(json).map_err(err)?;
+    Ok(files.into_iter().map(|f| (f.path, f.content)).collect())
+}
+
+/// Why the base side of the PR cannot be rebuilt from `diff` and the head
+/// `files` (JSON), or `undefined` when it can.
+#[wasm_bindgen]
+pub fn base_problem(files: &str, diff: &str) -> Result<Option<String>, JsError> {
+    let files = parse_files(files)?;
+    Ok(base_from_diff(&files, diff).err().map(|e| e.to_string()))
 }
 
 /// A finished analysis kept in memory.
@@ -37,14 +53,19 @@ impl PrAnalysis {
         project: &str,
         base: &str,
         head: &str,
+        base_files: Option<String>,
     ) -> Result<PrAnalysis, JsError> {
-        let files: Vec<FileIn> = serde_json::from_str(files).map_err(err)?;
-        let files: Vec<(String, String)> = files.into_iter().map(|f| (f.path, f.content)).collect();
-        let analysis = analyze_pr(&files, diff, project, base, head).map_err(err)?;
+        let files = parse_files(files)?;
+        let base_files = base_files.as_deref().map(parse_files).transpose()?;
+        let base_input = match &base_files {
+            Some(f) => BaseInput::Files(f),
+            None => BaseInput::FromDiff,
+        };
+        let analysis = analyze_pr(&files, diff, project, base, head, base_input).map_err(err)?;
         Ok(PrAnalysis { analysis })
     }
 
-    /// `Impact` JSON (with `matrix`).
+    /// `Impact` JSON (with `matrix`, and `refactorings` when detected).
     pub fn impact(&self) -> Result<String, JsError> {
         serde_json::to_string(&self.analysis.impact).map_err(err)
     }

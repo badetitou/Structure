@@ -31,6 +31,8 @@ const files = [
 const p = "src/main/java/p/Svc.java";
 const diff = `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ -1,3 +1,3 @@\n a\n-b\n+c\n d\n`;
 
+// The hunk does not match the head: the base cannot be rebuilt from the diff.
+assert.equal(typeof glue.base_problem(JSON.stringify(files), diff), "string", "expected a base problem");
 const a = new glue.PrAnalysis(JSON.stringify(files), diff, "demo", "base", "head");
 const impact = JSON.parse(a.impact());
 assert.ok(impact.matrix && impact.matrix.cells.length > 0, "empty matrix");

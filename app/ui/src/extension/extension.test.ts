@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PrError, githubError, parsePrParam, parsePrPath, parsePrShorthand } from "./github";
-import { fetchPr } from "./pipeline";
+import { fetchPr, fetchSources } from "./pipeline";
 import { SOURCE_EXTENSIONS } from "./sources.generated";
 import { readTar } from "./tar";
 
@@ -178,6 +178,28 @@ describe("fetchPr", () => {
     }) as unknown as typeof fetch;
     const data = await fetchPr(ref, { fetch: f });
     expect(data.files.map((x) => x.path)).toEqual(sources);
+  });
+
+  it("takes three API calls; the base sources are one more, on demand", async () => {
+    const urls: string[] = [];
+    const tar = () => {
+      const parts = [...entry("top/", "", "5"), ...entry("top/src/A.java", "class A {}"), new Uint8Array(1024)];
+      return new Response(new Blob(parts as BlobPart[]).stream().pipeThrough(new CompressionStream("gzip")), { status: 200 });
+    };
+    const f = (async (url: string, init: RequestInit) => {
+      urls.push(url);
+      const accept = (init.headers as Record<string, string>).Accept;
+      if (url.includes("/tarball/")) return tar();
+      if (accept.includes("diff")) return new Response("", { status: 200 });
+      return json({ base: { sha: "b" }, head: { sha: "h" } });
+    }) as unknown as typeof fetch;
+    const data = await fetchPr(ref, { fetch: f });
+    expect(urls).toHaveLength(3);
+    expect(urls[2]).toBe("https://api.github.com/repos/o/r/tarball/h");
+    const base = await fetchSources(ref, data.base, { fetch: f });
+    expect(urls).toHaveLength(4);
+    expect(urls[3]).toBe("https://api.github.com/repos/o/r/tarball/b");
+    expect(base.map((x) => x.path)).toEqual(["src/A.java"]);
   });
 
   it("omits Authorization without a token", async () => {

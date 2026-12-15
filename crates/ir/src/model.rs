@@ -318,6 +318,10 @@ pub struct Impact {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub matrix: Option<Matrix>,
+    /// Refactorings between base and head; set by the pull-request analysis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub refactorings: Option<crate::refactor::Refactorings>,
 }
 
 impl Impact {
@@ -371,6 +375,7 @@ impl Impact {
             impacted_symbols,
             warnings: highlight.warnings,
             matrix: None,
+            refactorings: None,
         }
     }
 }

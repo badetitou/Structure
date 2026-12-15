@@ -225,6 +225,12 @@ hour and only public repositories work. To raise the limit or read private
 repositories, add a GitHub token in the extension's options page; it is stored
 locally and only sent to `api.github.com`.
 
+The extension makes three API calls per pull request (the PR, its diff and the
+head sources). It rebuilds the base side from the head and the diff to detect
+refactorings between base and head ([Model](https://github.com/badetitou/Model)'s
+`model-refactor`); when the diff is incomplete or does not apply, it downloads
+the base sources too (a fourth call), and the analysis scope says so.
+
 ## How it works
 
 ```mermaid

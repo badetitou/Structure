@@ -1,4 +1,5 @@
-// Fetch-based GitHub pipeline: PR metadata, diff and head sources. No `chrome.*`.
+// Fetch-based GitHub pipeline: PR metadata, diff and head sources (three API calls);
+// the base sources only when the diff cannot rebuild them (`fetchSources`). No `chrome.*`.
 // Plain TS so Node (type stripping) can import it from scripts/try-pr.mjs.
 
 import { PrError, apiHeaders, githubError, prUrl, tarballUrl } from "./github.ts";
@@ -20,11 +21,10 @@ export interface FetchOptions {
   onProgress?: (text: string) => void;
 }
 
-export async function fetchPr(ref: PrRef, opts: FetchOptions = {}): Promise<PrData> {
+/** GET on api.github.com. The token is attached here, to api.github.com URLs only; the redirect to codeload gets none from us. */
+function getter(opts: FetchOptions) {
   const f = opts.fetch ?? fetch;
-  const say = opts.onProgress ?? (() => {});
-  // The token is attached here, to api.github.com URLs only; the redirect to codeload gets none from us.
-  const get = async (url: string, accept: string, what: string): Promise<Response> => {
+  return async (url: string, accept: string, what: string): Promise<Response> => {
     let res: Response;
     try {
       res = await f(url, { headers: apiHeaders(opts.token, accept) });
@@ -34,6 +34,21 @@ export async function fetchPr(ref: PrRef, opts: FetchOptions = {}): Promise<PrDa
     if (!res.ok) throw githubError(res, what);
     return res;
   };
+}
+
+/** The source files of the repository at `sha` (one API call: its tarball). */
+export async function fetchSources(ref: PrRef, sha: string, opts: FetchOptions = {}): Promise<TarFile[]> {
+  const say = opts.onProgress ?? (() => {});
+  const tar = await getter(opts)(tarballUrl(ref, sha), "application/vnd.github+json", "sources");
+  if (!tar.body) throw new PrError("http", "GitHub returned an empty archive.");
+  const stream = tar.body.pipeThrough(new DecompressionStream("gzip")) as ReadableStream<Uint8Array>;
+  say("Reading archive…");
+  return readTar(stream, { extensions: SOURCE_EXTENSIONS });
+}
+
+export async function fetchPr(ref: PrRef, opts: FetchOptions = {}): Promise<PrData> {
+  const say = opts.onProgress ?? (() => {});
+  const get = getter(opts);
 
   say("Fetching pull request…");
   const pr = (await (await get(prUrl(ref), "application/vnd.github+json", "pr")).json()) as {
@@ -48,11 +63,7 @@ export async function fetchPr(ref: PrRef, opts: FetchOptions = {}): Promise<PrDa
   const diff = await (await get(prUrl(ref), "application/vnd.github.diff", "diff")).text();
 
   say("Downloading sources…");
-  const tar = await get(tarballUrl(ref, head), "application/vnd.github+json", "sources");
-  if (!tar.body) throw new PrError("http", "GitHub returned an empty archive.");
-  const stream = tar.body.pipeThrough(new DecompressionStream("gzip")) as ReadableStream<Uint8Array>;
-  say("Reading archive…");
-  const files = await readTar(stream, { extensions: SOURCE_EXTENSIONS });
+  const files = await fetchSources(ref, head, opts);
   say(`Read ${files.length} source files`);
   return { base, head, diff, files };
 }

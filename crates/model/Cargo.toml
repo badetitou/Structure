@@ -17,6 +17,7 @@ structure-classify = { path = "../classify" }
 structure-lang = { path = "../lang" }
 model-core.workspace = true
 model-analysis.workspace = true
+model-refactor.workspace = true
 model-treesitter.workspace = true
 model-lang-java.workspace = true
 model-lang-typescript.workspace = true

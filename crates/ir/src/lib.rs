@@ -4,6 +4,7 @@
 pub mod highlight;
 pub mod ir;
 pub mod model;
+pub mod refactor;
 
 #[cfg(all(test, feature = "ts"))]
 mod ts;
