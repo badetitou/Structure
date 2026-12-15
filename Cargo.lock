@@ -427,9 +427,9 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "model-analysis"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef5496438b6c08d63b9ad4f20314cdcf4eeaa8aaab0b09c7ca93c2e95ea5af45"
+checksum = "5f8f52b419dea30eaf15da5b63f4d6f4e9e6a029c12857a7686f2775c023a8bb"
 dependencies = [
  "anyhow",
  "model-core",
@@ -438,18 +438,18 @@ dependencies = [
 
 [[package]]
 name = "model-core"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9c75c47bde89fe2d9cdd42e8bb800bb98390805fae93d99ca13e3bcca66c6b9"
+checksum = "b54d3c97928b8de5d74768573af5d80f8baea89d6724dd1c003981e04aeed6fc"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "model-detect"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0911f1b2943be5ea71669cca5b29a88fcc17087a713f9190254c973c034bc56"
+checksum = "2f948ae2e36013e08baf99d7e5b5043a749e32a39adcef89c8f869301eb65b6f"
 dependencies = [
  "anyhow",
  "ignore",
@@ -458,9 +458,9 @@ dependencies = [
 
 [[package]]
 name = "model-diff"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "94baa0fe2888f18221138cd56c5a1e87556dc21df16cad94a707990a17132e9a"
+checksum = "1ffc8212eb82987fd152a58a188e687e3f237c1f462642cf4615560069ad3072"
 dependencies = [
  "model-core",
  "serde",
@@ -470,9 +470,9 @@ dependencies = [
 
 [[package]]
 name = "model-factory"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45146b61898f3705314eadb6c018dee802557a8adcd734115184601956f5a57b"
+checksum = "e9e875c731d90f05f5b8e1dee994341bdaf8ee3278daa9e0c2c2f02047a2e8b3"
 dependencies = [
  "anyhow",
  "ignore",
@@ -495,9 +495,9 @@ dependencies = [
 
 [[package]]
 name = "model-index"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1cbf82c368f49063327d277d858187aae47c8d10682384bb3bc217799e51522e"
+checksum = "0571c9c550ec86e077f0c0c2fbec4a55015fd26a826a64513c42816f583418ea"
 dependencies = [
  "anyhow",
  "ignore",
@@ -508,9 +508,9 @@ dependencies = [
 
 [[package]]
 name = "model-lang-java"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "091e04f8afde65aa966404dc681c55fa668de73970717d8b13e6c4f6caea962a"
+checksum = "86ccced9cecfb0108daaa333482783592ab96e98c976181ce53b3179caa8ddb4"
 dependencies = [
  "anyhow",
  "ignore",
@@ -525,9 +525,9 @@ dependencies = [
 
 [[package]]
 name = "model-lang-pharo"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "773cf6cb3e455b7ce45d80a5e25539e8df1e92baae45c2967b16f10c0efa9852"
+checksum = "2de29a7b43218690f1eff1c44a2283a7859ec11cc1ecae55ebf0b0b45284306e"
 dependencies = [
  "anyhow",
  "ignore",
@@ -537,9 +537,9 @@ dependencies = [
 
 [[package]]
 name = "model-lang-python"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a2283271a978f0b2628224c71209b03a7eacbb39253ff6af897ae4fc65ff0814"
+checksum = "876ae8f8f0c020bd6350a49bc044e99af847729a83211fa732665b3baab957a9"
 dependencies = [
  "anyhow",
  "ignore",
@@ -552,9 +552,9 @@ dependencies = [
 
 [[package]]
 name = "model-lang-rust"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f5b10724f6dedce1e38236523befed0a60775295f00bde49b7a40d7d4a7a5a4"
+checksum = "7720d9ba3ed9b569a57b7792cef571488efcc1404ebfc6dd0d8ca4d9fedf72b1"
 dependencies = [
  "model-core",
  "model-link",
@@ -566,9 +566,9 @@ dependencies = [
 
 [[package]]
 name = "model-lang-typescript"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24deeaf7b61af6bf9a867b638fad44710e6ffee2dd7f6453dd967555352496d7"
+checksum = "49554b03d00c2dc0ff97a4bbd4716471d64b85e70913be7307119a3aa39a9591"
 dependencies = [
  "model-core",
  "model-traits",
@@ -580,9 +580,9 @@ dependencies = [
 
 [[package]]
 name = "model-link"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69da294a5adcb18c28d38277f2283cc809240df36b3622d05ab614cebaacb460"
+checksum = "6deff2fc8b564452fec417e790a31c3c8b70865f2f35c21b07f309f7e2771e68"
 dependencies = [
  "model-core",
  "model-detect",
@@ -592,9 +592,9 @@ dependencies = [
 
 [[package]]
 name = "model-scip"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c51dec66b8c4b1b0251bf08a78f7a0f2bcf5aa7a1858b57efc49f3683b7d610d"
+checksum = "83e98b3bbd2288696d1715c9be6180be1952962c2e1a3a2cc5c2019dafa0e479"
 dependencies = [
  "anyhow",
  "model-core",
@@ -606,18 +606,18 @@ dependencies = [
 
 [[package]]
 name = "model-traits"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cfb6c15ae007b608d8e9342034268b823506ccf8e6e85fe50e8cf6dd6205dc1"
+checksum = "3404b7b86b4e8e61b8aaad85da2861034046b9090b8ce4b29e55e62b579f0984"
 dependencies = [
  "model-core",
 ]
 
 [[package]]
 name = "model-treesitter"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac7491dafaa99363d854a54a7bc814b721e814f14da82f539e80e380398dec0a"
+checksum = "a76cd469c3dc4176ac18e08d0b9bcdf36b317091168b13a0c7e64d937e83b632"
 dependencies = [
  "anyhow",
  "ignore",
