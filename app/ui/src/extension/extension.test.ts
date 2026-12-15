@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PrError, githubError, parsePrParam, parsePrPath, parsePrShorthand } from "./github";
-import { fetchPr } from "./pipeline";
+import { fetchBaseSources, fetchPr } from "./pipeline";
 import { SOURCE_EXTENSIONS } from "./sources.generated";
 import { readTar } from "./tar";
 
@@ -178,6 +178,31 @@ describe("fetchPr", () => {
     }) as unknown as typeof fetch;
     const data = await fetchPr(ref, { fetch: f });
     expect(data.files.map((x) => x.path)).toEqual(sources);
+  });
+
+  it("takes three API calls; the base sources at the merge base are two more, on demand", async () => {
+    const urls: string[] = [];
+    const tar = () => {
+      const parts = [...entry("top/", "", "5"), ...entry("top/src/A.java", "class A {}"), new Uint8Array(1024)];
+      return new Response(new Blob(parts as BlobPart[]).stream().pipeThrough(new CompressionStream("gzip")), { status: 200 });
+    };
+    const f = (async (url: string, init: RequestInit) => {
+      urls.push(url);
+      const accept = (init.headers as Record<string, string>).Accept;
+      if (url.includes("/tarball/")) return tar();
+      if (url.includes("/compare/")) return json({ merge_base_commit: { sha: "m" } });
+      if (accept.includes("diff")) return new Response("", { status: 200 });
+      return json({ base: { sha: "b" }, head: { sha: "h" } });
+    }) as unknown as typeof fetch;
+    const data = await fetchPr(ref, { fetch: f });
+    expect(urls).toHaveLength(3);
+    expect(urls[2]).toBe("https://api.github.com/repos/o/r/tarball/h");
+    const base = await fetchBaseSources(ref, data.base, data.head, { fetch: f });
+    expect(urls.slice(3)).toEqual([
+      "https://api.github.com/repos/o/r/compare/b...h",
+      "https://api.github.com/repos/o/r/tarball/m",
+    ]);
+    expect(base.map((x) => x.path)).toEqual(["src/A.java"]);
   });
 
   it("omits Authorization without a token", async () => {

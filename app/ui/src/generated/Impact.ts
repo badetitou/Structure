@@ -2,10 +2,15 @@
 import type { ImpactedCell } from "./ImpactedCell";
 import type { ImpactedSymbol } from "./ImpactedSymbol";
 import type { Matrix } from "./Matrix";
+import type { Refactorings } from "./Refactorings";
 
 export type Impact = { base: string, head: string | null, changed_files: Array<string>, changed_symbols: Array<string>, changed_cells: Array<string>, impacted_cells: Array<ImpactedCell>, impacted_symbols: Array<ImpactedSymbol>, warnings?: Array<string>, 
 /**
  * Matrix of the analysed snapshot; set only when `head` was analysed in
  * its own checkout, so the UI can show the cells that exist at that commit.
  */
-matrix?: Matrix, };
+matrix?: Matrix, 
+/**
+ * Refactorings between base and head; set by the pull-request analysis.
+ */
+refactorings?: Refactorings, };

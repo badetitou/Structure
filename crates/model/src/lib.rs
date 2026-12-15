@@ -33,6 +33,7 @@ mod api;
 mod build;
 mod error;
 mod impact;
+pub mod refactor;
 mod rules;
 
 pub use adapter::graph as to_graph;

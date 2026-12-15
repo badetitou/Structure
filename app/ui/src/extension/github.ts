@@ -42,6 +42,11 @@ export function tarballUrl(r: PrRef, sha: string): string {
   return `${API}/repos/${r.owner}/${r.repo}/tarball/${sha}`;
 }
 
+/** Comparison of two commits (its `merge_base_commit` is what a PR diff is taken against). */
+export function compareUrl(r: PrRef, base: string, head: string): string {
+  return `${API}/repos/${r.owner}/${r.repo}/compare/${base}...${head}`;
+}
+
 /** Headers for api.github.com. The token goes here and nowhere else. */
 export function apiHeaders(token: string | undefined, accept: string): Record<string, string> {
   const h: Record<string, string> = { Accept: accept, "X-GitHub-Api-Version": "2022-11-28" };
