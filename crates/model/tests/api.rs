@@ -198,3 +198,26 @@ fn in_memory_java_sources_give_the_classifier_its_graph() {
         cls.placements.keys().collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn in_memory_models_carry_body_fingerprints() {
+    let java = vec![(
+        "src/p/Svc.java".to_string(),
+        "package p;\npublic class Svc {\n  public int run() { return 1; }\n}\n".to_string(),
+    )];
+    let pharo = vec![(
+        "src/Demo/DmItem.class.st".to_string(),
+        "Class {\n\t#name : 'DmItem',\n\t#superclass : 'Object',\n\t#category : 'Demo'\n}\n\n{ #category : 'accessing' }\nDmItem >> price [\n\t^ 1\n]\n".to_string(),
+    )];
+    for (language, files, method) in [
+        (Language::Java, java, "run"),
+        (Language::Pharo, pharo, "price"),
+    ] {
+        let model = structure_model::model_from_sources(language.clone(), &files).unwrap();
+        let m = model
+            .entities()
+            .find(|e| e.name() == method)
+            .unwrap_or_else(|| panic!("{language:?}: no {method}"));
+        assert!(m.props().get("src.fp").is_some(), "{language:?}: {method}");
+    }
+}
