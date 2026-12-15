@@ -44,6 +44,7 @@ export function overlayViews(overlays: readonly OverlayRef[], cellMap: ReadonlyM
   const hits = new Map<string, OverlayHit[]>();
   const changed = new Set<string>();
   const impacted = new Map<string, number>();
+  const refactored = new Set<string>();
   const push = (cell: string, hit: OverlayHit) => {
     const list = hits.get(cell);
     if (list) list.push(hit);
@@ -52,6 +53,7 @@ export function overlayViews(overlays: readonly OverlayRef[], cellMap: ReadonlyM
   for (const o of overlays) {
     const v = aggregateImpact(o.impact, cellMap);
     const base = { id: o.id, label: o.label, colour: o.colour };
+    for (const c of v.refactored) refactored.add(c);
     for (const c of v.changed) {
       push(c, { ...base, role: "changed", distance: null });
       changed.add(c);
@@ -63,7 +65,7 @@ export function overlayViews(overlays: readonly OverlayRef[], cellMap: ReadonlyM
       if (was === undefined || d < was) impacted.set(c, d);
     }
   }
-  return { hits, union: { changed, impacted } };
+  return { hits, union: { changed, impacted, refactored } };
 }
 
 /** Number of distinct cells hit by `impacts` (changed or impacted) that `matrix` does not
