@@ -318,6 +318,7 @@ interface Impact {
   changed_cells: string[];
   impacted_cells: ImpactedCell[];     // distance = hops from a changed cell
   impacted_symbols: ImpactedSymbol[];
+  refactored_cells?: string[];        // changed only by detected refactorings (PR analysis)
   warnings?: string[];
   matrix?: Matrix;                    // only when `head` was analysed in its snapshot
   refactorings?: Refactorings;        // pull-request analysis (browser extension) only;

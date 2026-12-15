@@ -10,6 +10,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use crate::impact::FileChange;
+
 /// How one file of the head differs on the base side.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BaseFile {
@@ -436,6 +438,162 @@ pub fn base_overrides(
     Ok(out)
 }
 
+fn is_ident(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '$'
+}
+
+/// `line` with every whole-identifier occurrence of an old name of `pairs`
+/// replaced by its new name, all pairs at once (longest old name first at a
+/// position, so `a.b` wins over `a`).
+fn substitute(line: &str, pairs: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut prev: Option<char> = None;
+    let mut i = 0;
+    while i < line.len() {
+        let rest = &line[i..];
+        let at_boundary = prev.is_none_or(|c| !is_ident(c));
+        let hit = at_boundary
+            .then(|| {
+                pairs.iter().find(|(old, _)| {
+                    rest.starts_with(old)
+                        && rest[old.len()..]
+                            .chars()
+                            .next()
+                            .is_none_or(|c| !is_ident(c))
+                })
+            })
+            .flatten();
+        match hit {
+            Some((old, new)) => {
+                out.push_str(new);
+                prev = old.chars().last();
+                i += old.len();
+            }
+            None => {
+                let Some(c) = rest.chars().next() else { break };
+                out.push(c);
+                prev = Some(c);
+                i += c.len_utf8();
+            }
+        }
+    }
+    out
+}
+
+/// Head-side lines (0-based) of `diff` whose change is exactly `pairs`
+/// applied (`(old name, new name)`, e.g. the names of a rename): in a block
+/// of removed then added lines with as many of each, the i-th added line is
+/// explained when it differs from the i-th removed line and equals it with
+/// every old name replaced by its new one. By head path.
+pub fn substituted_lines(
+    diff: &str,
+    pairs: &[(String, String)],
+) -> BTreeMap<String, BTreeSet<u32>> {
+    let mut pairs: Vec<(&str, &str)> = pairs
+        .iter()
+        .filter(|(o, n)| !o.is_empty() && o != n)
+        .map(|(o, n)| (o.as_str(), n.as_str()))
+        .collect();
+    pairs.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.cmp(b)));
+    pairs.dedup_by(|a, b| a.0 == b.0);
+    let mut out: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
+    if pairs.is_empty() {
+        return out;
+    }
+    for p in parse(diff) {
+        let Some(path) = p.new_path() else { continue };
+        for h in &p.hunks {
+            let mut n = h.new_start.saturating_sub(1);
+            let mut removed: Vec<&str> = Vec::new();
+            let mut added: Vec<(u32, &str)> = Vec::new();
+            let mut flush = |removed: &mut Vec<&str>, added: &mut Vec<(u32, &str)>| {
+                if removed.len() == added.len() {
+                    for (old, (line, new)) in removed.iter().zip(added.iter()) {
+                        if old != new && substitute(old, &pairs) == *new {
+                            out.entry(path.clone()).or_default().insert(*line);
+                        }
+                    }
+                }
+                removed.clear();
+                added.clear();
+            };
+            for l in &h.lines {
+                match l.kind {
+                    b'-' => {
+                        if !added.is_empty() {
+                            flush(&mut removed, &mut added);
+                        }
+                        removed.push(l.text);
+                    }
+                    b'+' => {
+                        added.push((n, l.text));
+                        n += 1;
+                    }
+                    _ => {
+                        flush(&mut removed, &mut added);
+                        n += 1;
+                    }
+                }
+            }
+            flush(&mut removed, &mut added);
+        }
+    }
+    out
+}
+
+/// `changes` split into the lines `explained` does not cover (kept) and
+/// those it covers, by file. A change with no lines (the whole file) is
+/// explained only when `line_count` gives the file's length and every line
+/// is covered. Files with nothing left are dropped from each side.
+pub fn split_changes(
+    changes: &[FileChange],
+    explained: &BTreeMap<String, BTreeSet<u32>>,
+    line_count: &dyn Fn(&str) -> Option<u32>,
+) -> (Vec<FileChange>, Vec<FileChange>) {
+    let mut kept = Vec::new();
+    let mut covered = Vec::new();
+    for c in changes {
+        let Some(lines) = explained.get(&c.file) else {
+            kept.push(c.clone());
+            continue;
+        };
+        if c.lines.is_empty() {
+            let whole = line_count(&c.file).is_some_and(|n| (0..n).all(|l| lines.contains(&l)));
+            if whole { &mut covered } else { &mut kept }.push(c.clone());
+            continue;
+        }
+        let mut k = FileChange {
+            file: c.file.clone(),
+            lines: vec![],
+        };
+        let mut x = k.clone();
+        for &(start, end) in &c.lines {
+            let mut run: Option<(u32, bool)> = None;
+            for l in start..end {
+                let e = lines.contains(&l);
+                match run {
+                    Some((s, re)) if re != e => {
+                        if re { &mut x } else { &mut k }.lines.push((s, l));
+                        run = Some((l, e));
+                    }
+                    None => run = Some((l, e)),
+                    _ => {}
+                }
+            }
+            if let Some((s, re)) = run {
+                if re { &mut x } else { &mut k }.lines.push((s, end));
+            }
+        }
+        if !k.lines.is_empty() {
+            kept.push(k);
+        }
+        if !x.lines.is_empty() {
+            covered.push(x);
+        }
+    }
+    (kept, covered)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -596,5 +754,100 @@ rename to p/B.java
         let head = vec![f("A.java", "a\n++ x\nc\n")];
         let diff = "diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1,3 +1,3 @@\n a\n--- y\n+++ x\n c\n";
         assert_eq!(base(&head, diff), [f("A.java", "a\n-- y\nc\n")]);
+    }
+
+    #[test]
+    fn substitution_explains_renamed_call_sites_only() {
+        let diff = "\
+diff --git a/Ctl.java b/Ctl.java
+--- a/Ctl.java
++++ b/Ctl.java
+@@ -1,6 +1,6 @@
+ class Ctl {
+-  int a() { return svc.run(); }
+-  int b() { return svc.run() + 1; }
++  int a() { return svc.execute(); }
++  int b() { return svc.execute() + 2; }
+-  int c() { return rerun(); }
++  int c() { return execute(); }
+   String s = \"run\";
+@@ -10,2 +10,3 @@
+ import com.acme.account.Svc;
++import com.acme.order.Svc;
+ x
+";
+        let pairs = vec![
+            ("run".to_string(), "execute".to_string()),
+            ("com.acme.account".to_string(), "com.acme.order".to_string()),
+        ];
+        let got = substituted_lines(diff, &pairs);
+        // Line 1 (a) is a pure rename; b also changed a constant; c renamed
+        // another identifier; the import is an addition, not a change.
+        assert_eq!(got.get("Ctl.java").cloned(), Some(BTreeSet::from([1])));
+        assert_eq!(
+            substitute(
+                "import com.acme.account.Svc; // run",
+                &[("com.acme.account", "com.acme.order"), ("run", "go")]
+            ),
+            "import com.acme.order.Svc; // go"
+        );
+        assert_eq!(
+            substitute("prerun(run_x, run)", &[("run", "go")]),
+            "prerun(run_x, go)"
+        );
+        assert!(substituted_lines(diff, &[]).is_empty());
+    }
+
+    #[test]
+    fn changes_split_by_explained_lines() {
+        let changes = vec![
+            FileChange {
+                file: "A.java".into(),
+                lines: vec![(0, 4), (8, 9)],
+            },
+            FileChange {
+                file: "B.java".into(),
+                lines: vec![(2, 3)],
+            },
+            FileChange {
+                file: "R.java".into(),
+                lines: vec![],
+            },
+            FileChange {
+                file: "S.java".into(),
+                lines: vec![],
+            },
+        ];
+        let explained = BTreeMap::from([
+            ("A.java".to_string(), BTreeSet::from([1, 2, 8])),
+            ("R.java".to_string(), BTreeSet::from([0, 1, 2])),
+            ("S.java".to_string(), BTreeSet::from([0])),
+        ]);
+        let count = |f: &str| match f {
+            "R.java" => Some(3),
+            "S.java" => Some(2),
+            _ => None,
+        };
+        let (kept, covered) = split_changes(&changes, &explained, &count);
+        let lines = |v: &[FileChange]| -> Vec<(String, Vec<(u32, u32)>)> {
+            v.iter()
+                .map(|c| (c.file.clone(), c.lines.clone()))
+                .collect()
+        };
+        assert_eq!(
+            lines(&kept),
+            [
+                ("A.java".to_string(), vec![(0, 1), (3, 4)]),
+                ("B.java".to_string(), vec![(2, 3)]),
+                ("S.java".to_string(), vec![]),
+            ]
+        );
+        assert_eq!(
+            lines(&covered),
+            [
+                ("A.java".to_string(), vec![(1, 3), (8, 9)]),
+                ("R.java".to_string(), vec![]),
+            ]
+        );
     }
 }

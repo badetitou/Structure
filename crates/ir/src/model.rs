@@ -311,6 +311,10 @@ pub struct Impact {
     pub changed_cells: Vec<String>,
     pub impacted_cells: Vec<ImpactedCell>,
     pub impacted_symbols: Vec<ImpactedSymbol>,
+    /// Cells whose changed lines are all explained by detected refactorings
+    /// (a rename's call sites, a moved class): not in `changed_cells`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refactored_cells: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
     /// Matrix of the analysed snapshot; set only when `head` was analysed in
@@ -373,6 +377,7 @@ impl Impact {
             changed_cells,
             impacted_cells,
             impacted_symbols,
+            refactored_cells: Vec::new(),
             warnings: highlight.warnings,
             matrix: None,
             refactorings: None,
