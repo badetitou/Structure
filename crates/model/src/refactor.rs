@@ -300,10 +300,12 @@ pub fn explained(report: &Report, before: &Model, after: &Model) -> Explained {
     }
     let mut renames = BTreeSet::new();
     for step in &report.steps {
+        // Renames and moves only: in extract/inline steps source and target
+        // are different entities, and a move-file's names are file names.
         let renaming = step
             .op
             .iter()
-            .any(|o| o.as_str().contains("rename") || o.as_str().contains("move"));
+            .any(|o| o.as_str() == "rename" || MOVES.contains(&o.as_str()));
         if !renaming || step.confidence < OpConfidence::Likely {
             continue;
         }

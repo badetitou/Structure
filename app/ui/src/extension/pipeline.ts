@@ -1,8 +1,8 @@
 // Fetch-based GitHub pipeline: PR metadata, diff and head sources (three API calls);
-// the base sources only when the diff cannot rebuild them (`fetchSources`). No `chrome.*`.
+// the base sources only when the diff cannot rebuild them (`fetchBaseSources`). No `chrome.*`.
 // Plain TS so Node (type stripping) can import it from scripts/try-pr.mjs.
 
-import { PrError, apiHeaders, githubError, prUrl, tarballUrl } from "./github.ts";
+import { PrError, apiHeaders, compareUrl, githubError, prUrl, tarballUrl } from "./github.ts";
 import type { PrRef } from "./github.ts";
 import { SOURCE_EXTENSIONS } from "./sources.generated.ts";
 import { readTar } from "./tar.ts";
@@ -44,6 +44,17 @@ export async function fetchSources(ref: PrRef, sha: string, opts: FetchOptions =
   const stream = tar.body.pipeThrough(new DecompressionStream("gzip")) as ReadableStream<Uint8Array>;
   say("Reading archive…");
   return readTar(stream, { extensions: SOURCE_EXTENSIONS });
+}
+
+/** The source files of the PR's base side: the merge base of `base` and `head` (the commit
+ * GitHub's PR diff is taken against, not the base branch's tip), then its tarball. Two API calls. */
+export async function fetchBaseSources(ref: PrRef, base: string, head: string, opts: FetchOptions = {}): Promise<TarFile[]> {
+  const cmp = (await (await getter(opts)(compareUrl(ref, base, head), "application/vnd.github+json", "comparison")).json()) as {
+    merge_base_commit?: { sha?: string };
+  };
+  const sha = cmp.merge_base_commit?.sha;
+  if (!sha) throw new PrError("http", "Unexpected GitHub response: no merge base.");
+  return fetchSources(ref, sha, opts);
 }
 
 export async function fetchPr(ref: PrRef, opts: FetchOptions = {}): Promise<PrData> {

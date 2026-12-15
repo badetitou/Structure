@@ -11,7 +11,7 @@ import { REQUIRED_ORIGINS, hasHostAccess, requestHostAccess } from "./access";
 import { ext } from "./browser";
 import { READY_TYPE } from "./frame";
 import { parsePrParam } from "./github";
-import { fetchPr, fetchSources } from "./pipeline";
+import { fetchBaseSources, fetchPr } from "./pipeline";
 import { SOURCE_EXTENSIONS_TEXT } from "./sources.generated";
 import { TOKEN_KEY } from "./settings";
 
@@ -61,16 +61,17 @@ async function main() {
   const [data] = await Promise.all([fetchPr(ref, { token, onProgress: say }), init({ module_or_path: wasmUrl })]);
   const filesJson = JSON.stringify(data.files);
 
-  // Refactoring detection needs the base side: rebuilt from the diff, else fetched (one more API call).
+  // Refactoring detection needs the base side: rebuilt from the diff, else fetched (two more API calls).
   let baseJson: string | undefined;
+  let baseError: string | undefined;
   const problem = base_problem(filesJson, data.diff);
   if (problem) {
     say(`Downloading base sources (${problem})…`);
     try {
-      baseJson = JSON.stringify(await fetchSources(ref, data.base, { token, onProgress: say }));
+      baseJson = JSON.stringify(await fetchBaseSources(ref, data.base, data.head, { token, onProgress: say }));
     } catch (e) {
-      // Analyse without refactorings; the impact's warnings say why.
-      console.warn("Structure: base sources not fetched", e);
+      // Analyse without refactorings; the warning says why.
+      baseError = `base sources not fetched: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
 
@@ -91,6 +92,7 @@ async function main() {
     );
   }
   const impact = JSON.parse(analysis.impact()) as WireImpact;
+  if (baseError) impact.warnings = [...(impact.warnings ?? []), baseError];
   setBackend(
     viewerBackend({
       impact,
