@@ -27,7 +27,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
-model-factory = "0.12.0"
+model-factory = "0.13.0"
 toml.workspace = true
 serde_json.workspace = true
 
