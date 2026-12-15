@@ -7,6 +7,33 @@ browser extension and attaches it to the GitHub release.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-15
+
+### Added
+
+- Refactoring detection in the browser extension's pull-request analysis (Model's
+  `model-refactor`): the base side is rebuilt in memory from the head sources and the diff
+  (reverse patch, renames, deletions; `structure-git::patch`), or fetched at the merge base
+  when the diff does not apply (two more API calls, said in the scope). `Impact.refactorings`
+  lists the steps with confidence, `approximate` and counted evidence, each entity placed in
+  its cell, moves across cells, the changes not explained and what was not looked for.
+- Lines changed only by a refactoring (inside the spans of exact steps, or a call site that
+  only swaps the names of a rename or move) are no longer changed seeds; their cells are
+  `Impact.refactored_cells`.
+- Structure tab: refactored cells in their own colour, moves across cells as dashed arrows,
+  and a Refactorings panel.
+- `structure_model::Sources`: in-memory sources that keep their tree-sitter fragments;
+  `with_changes` re-parses only the changed files. `structure_model::refactor` (`detect`,
+  `project`, `explained`, `merge`).
+
+### Changed
+
+- Dependencies: `model-*` 0.12 -> 0.14; new `model-refactor` 0.14.
+- In-memory models (`model_from_sources`) carry body fingerprints.
+- Breaking (Rust API): `structure_wasm::analyze_pr` takes a `BaseInput`; the wasm
+  `PrAnalysis` constructor takes optional base sources, and `base_problem` says when they
+  are needed.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

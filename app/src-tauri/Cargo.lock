@@ -3487,7 +3487,7 @@ dependencies = [
 
 [[package]]
 name = "structure-classify"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "rayon",
@@ -3498,7 +3498,7 @@ dependencies = [
 
 [[package]]
 name = "structure-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "ignore",
@@ -3515,7 +3515,7 @@ dependencies = [
 
 [[package]]
 name = "structure-git"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "structure-highlight",
@@ -3524,21 +3524,21 @@ dependencies = [
 
 [[package]]
 name = "structure-highlight"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "structure-ir",
 ]
 
 [[package]]
 name = "structure-ir"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "structure-lang"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "model-lang-pharo",
@@ -3547,7 +3547,7 @@ dependencies = [
 
 [[package]]
 name = "structure-model"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "model-analysis",
