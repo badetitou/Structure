@@ -163,8 +163,17 @@ impl FilePatch<'_> {
     }
 }
 
+/// `p` without surrounding quotes (git quotes paths with special or
+/// non-ASCII characters; their escapes stay, so such a path never matches a
+/// head file, but its extension still says whether it is a source).
+fn unquote(p: &str) -> &str {
+    p.strip_prefix('"')
+        .and_then(|q| q.strip_suffix('"'))
+        .unwrap_or(p)
+}
+
 fn strip_side(p: &str, side: &str) -> String {
-    let p = p.trim_end_matches('\t');
+    let p = unquote(p.trim_end_matches('\t'));
     if p == "/dev/null" {
         return p.to_string();
     }
@@ -215,10 +224,10 @@ fn parse(diff: &str) -> Vec<FilePatch<'_>> {
         }
         let Some(cur) = out.last_mut() else { continue };
         if let Some(r) = line.strip_prefix("rename from ") {
-            cur.rename_from = Some(r.to_string());
+            cur.rename_from = Some(unquote(r).to_string());
             cur.quoted |= r.starts_with('"');
         } else if let Some(r) = line.strip_prefix("rename to ") {
-            cur.rename_to = Some(r.to_string());
+            cur.rename_to = Some(unquote(r).to_string());
             cur.quoted |= r.starts_with('"');
         } else if line.starts_with("new file mode ") {
             cur.added = true;
@@ -589,6 +598,24 @@ rename to p/B.java
             base_overrides(&head, diff, &src),
             Err(PatchError::Incomplete { .. })
         ));
+    }
+
+    #[test]
+    fn quoted_source_paths_are_incomplete() {
+        let head = vec![f("\u{e9}.java", "A\n")];
+        let diff = "diff --git \"a/\\303\\251.java\" \"b/\\303\\251.java\"\n--- \"a/\\303\\251.java\"\n+++ \"b/\\303\\251.java\"\n@@ -1 +1 @@\n-a\n+A\n";
+        assert!(matches!(
+            base_overrides(&head, diff, &src),
+            Err(PatchError::Incomplete { reason, .. }) if reason == "quoted path"
+        ));
+        let diff = "diff --git \"a/x y.java\" \"b/z \\303.java\"\nsimilarity index 100%\nrename from \"x y.java\"\nrename to \"z \\303.java\"\n";
+        assert!(matches!(
+            base_overrides(&head, diff, &src),
+            Err(PatchError::Incomplete { .. })
+        ));
+        // A quoted path that is not a source is ignored.
+        let diff = "diff --git \"a/\\303.md\" \"b/\\303.md\"\n--- \"a/\\303.md\"\n+++ \"b/\\303.md\"\n@@ -1 +1 @@\n-a\n+b\n";
+        assert_eq!(base(&head, diff), head);
     }
 
     #[test]
