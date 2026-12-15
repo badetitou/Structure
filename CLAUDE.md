@@ -67,7 +67,8 @@ matrix. Current architecture and roadmap: `docs/architecture.md` (the POC plan
     cell mapping, e.g. a lens'), `highlight`.
   - `git` (`structure-git`): `impact` (git diff → `diff_request`, a `git-diff`
     highlight → `Impact::from_highlight`; `ImpactIndex` = `HighlightIndex`), `diff`
-    (textual diff of a range for the Diff panel) and
+    (textual diff of a range for the Diff panel), `patch` (a PR's base
+    sources from its head and unified diff: reverse patch, renames) and
     ref/fingerprint helpers (`resolve_base`, `resolve_commit`, `worktree_fingerprint`).
   - `core` (`structure-core`): facade, re-exports `classify`, `layers`, `lens`,
     `matrix`, `impact`, `diff`, `highlight`, `ir`, `model` (the wire types). Own code:

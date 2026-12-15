@@ -36,7 +36,7 @@ mod impact;
 mod rules;
 
 pub use adapter::graph as to_graph;
-pub use build::model_from_sources;
+pub use build::{Sources, model_from_sources};
 
 pub use api::{GraphOptions, ViewEdge, ViewGraph, ViewNode, classify, graph, matrix};
 pub use error::StructureError;

@@ -2,6 +2,7 @@
 
 pub mod diff;
 pub mod impact;
+pub mod patch;
 mod refs;
 
 pub use impact::{changes_from_diff, is_scip_index};
