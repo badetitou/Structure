@@ -34,7 +34,13 @@ export function lensLabel(id: string, available: readonly LensInfo[]): string {
 
 /** `imp` with its cells replaced by the ones of another lens (null: not known yet, so none). */
 export function withLensCells(imp: Impact, cells: LensCells | null): Impact {
-  return { ...imp, changed_cells: cells?.changed_cells ?? [], impacted_cells: cells?.impacted_cells ?? [] };
+  // The refactored cells are ids of the default lens: they have no counterpart in another one.
+  return {
+    ...imp,
+    changed_cells: cells?.changed_cells ?? [],
+    impacted_cells: cells?.impacted_cells ?? [],
+    ...(imp.refactored_cells && { refactored_cells: [] }),
+  };
 }
 
 /** The analysis a matrix comes from: its commit (null: the working tree) and generation. */

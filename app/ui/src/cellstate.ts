@@ -1,5 +1,7 @@
 export const CHANGED = "var(--changed)";
+export const REFACTORED = "var(--refactored)";
 export const IMPACT_EDGE = "var(--edge-impact)";
+export const MOVE_EDGE = "var(--edge-move)";
 export const DEFAULT_FILL = "var(--cell)";
 
 /** distance 1 = strongest step of the `--impact-*` token ramp, fading to step 5. */
@@ -56,7 +58,7 @@ export function edgeKind(
     return "def";
   }
   if (impact) {
-    const on = (id: string) => impact.changed.has(id) || impact.impacted.has(id);
+    const on = (id: string) => impact.changed.has(id) || !!impact.refactored?.has(id) || impact.impacted.has(id);
     if (on(from) && on(to)) return "imp";
   }
   return "def";
@@ -91,13 +93,15 @@ export function edgeStyle(kind: EdgeKind, weight: number, remote?: RemoteKind): 
   }
 }
 
-/** Impact-mode state of a cell: changed beats impacted beats dimmed. */
+/** Impact-mode state of a cell: changed beats refactored beats impacted beats dimmed. */
 export function impactCellPaint(
   id: string,
   changed: ReadonlySet<string>,
   impacted: ReadonlyMap<string, number>,
+  refactored?: ReadonlySet<string>,
 ): CellPaint {
   if (changed.has(id)) return { fill: CHANGED, opacity: 1 };
+  if (refactored?.has(id)) return { fill: REFACTORED, opacity: 1 };
   const d = impacted.get(id);
   if (d !== undefined) return { fill: impactColor(d), opacity: 1 };
   return { fill: DEFAULT_FILL, opacity: 0.25 };
@@ -107,7 +111,7 @@ export function impactCellPaint(
 export function graphCellPaint(
   id: string, category: string, hover: Hover | null, distances: ImpactView | null,
 ): CellPaint {
-  if (distances) return impactCellPaint(id, distances.changed, distances.impacted);
+  if (distances) return impactCellPaint(id, distances.changed, distances.impacted, distances.refactored);
   if (hover) return hoverCellPaint(id, hover);
   return { fill: category, opacity: 1 };
 }

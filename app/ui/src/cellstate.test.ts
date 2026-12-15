@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHANGED, DEFAULT_FILL, edgeKind, edgeStyle, defaultEdgeOpacity, graphCellPaint, hoverCellPaint, impactCellPaint, impactColor } from "./cellstate";
+import { CHANGED, REFACTORED, DEFAULT_FILL, edgeKind, edgeStyle, defaultEdgeOpacity, graphCellPaint, hoverCellPaint, impactCellPaint, impactColor } from "./cellstate";
 import { adjacency, reach } from "./graph";
 
 describe("impactColor", () => {
@@ -22,6 +22,13 @@ describe("impactCellPaint", () => {
   ]);
   it("changed beats impacted", () => {
     expect(impactCellPaint("a", changed, impacted)).toEqual({ fill: CHANGED, opacity: 1 });
+  });
+  it("refactored sits between changed and impacted", () => {
+    const refactored = new Set(["a", "b", "c"]);
+    expect(impactCellPaint("a", changed, impacted, refactored).fill).toBe(CHANGED);
+    expect(impactCellPaint("b", changed, impacted, refactored)).toEqual({ fill: REFACTORED, opacity: 1 });
+    expect(impactCellPaint("c", changed, impacted, refactored)).toEqual({ fill: REFACTORED, opacity: 1 });
+    expect(impactCellPaint("b", changed, impacted).fill).toBe(impactColor(1));
   });
   it("impacted beats dimmed", () => {
     const p = impactCellPaint("b", changed, impacted);

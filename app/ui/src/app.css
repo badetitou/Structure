@@ -51,6 +51,9 @@
   --impact-4: oklch(0.9 0.075 92);
   --impact-5: oklch(0.93 0.05 95);
   --edge-impact: oklch(0.6 0.13 75);
+  /* refactored cells (changes explained by a detected refactoring) and move arrows: calm teal, apart from the red and the amber */
+  --refactored: oklch(0.78 0.08 200);
+  --edge-move: oklch(0.5 0.11 215);
   /* history lanes */
   --lane-0: oklch(0.52 0.2 262);
   --lane-1: oklch(0.55 0.22 27);
@@ -122,6 +125,8 @@
   --impact-4: oklch(0.53 0.09 78);
   --impact-5: oklch(0.46 0.07 75);
   --edge-impact: oklch(0.78 0.13 80);
+  --refactored: oklch(0.55 0.08 205);
+  --edge-move: oklch(0.78 0.11 205);
   --lane-0: oklch(0.72 0.15 255);
   --lane-1: oklch(0.7 0.19 22);
   --lane-2: oklch(0.78 0.18 150);

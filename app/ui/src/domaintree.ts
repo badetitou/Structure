@@ -185,17 +185,22 @@ export function aggregate(m: Matrix, cols: Column[]): ViewMatrix {
   };
 }
 
-/** Map impact cell ids onto view cells: changed if any leaf, min distance. */
+/** Map impact cell ids onto view cells: changed (or refactored) if any leaf, min distance. */
 export function aggregateImpact(
   impact: Impact | null,
   cellMap: ReadonlyMap<string, string>,
-): { changed: Set<string>; impacted: Map<string, number> } {
+): { changed: Set<string>; impacted: Map<string, number>; refactored: Set<string> } {
   const changed = new Set<string>();
   const impacted = new Map<string, number>();
-  if (!impact) return { changed, impacted };
+  const refactored = new Set<string>();
+  if (!impact) return { changed, impacted, refactored };
   for (const id of impact.changed_cells) {
     const v = cellMap.get(id);
     if (v !== undefined) changed.add(v);
+  }
+  for (const id of impact.refactored_cells ?? []) {
+    const v = cellMap.get(id);
+    if (v !== undefined) refactored.add(v);
   }
   for (const x of impact.impacted_cells) {
     const v = cellMap.get(x.id);
@@ -203,11 +208,13 @@ export function aggregateImpact(
     const d = impacted.get(v);
     if (d === undefined || x.distance < d) impacted.set(v, x.distance);
   }
-  return { changed, impacted };
+  return { changed, impacted, refactored };
 }
 
 /** Impact mapped onto view cells (see `aggregateImpact`). */
 export interface ImpactView {
   changed: ReadonlySet<string>;
   impacted: ReadonlyMap<string, number>;
+  /** View cells whose changes are all explained by refactorings (absent: none). */
+  refactored?: ReadonlySet<string>;
 }

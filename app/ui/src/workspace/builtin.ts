@@ -3,6 +3,7 @@ import DetailsPanel from "$lib/components/DetailsPanel.svelte";
 import DiffPanel from "$lib/components/DiffPanel.svelte";
 import HistorySidebar from "$lib/components/HistorySidebar.svelte";
 import GraphPanel from "$lib/components/GraphPanel.svelte";
+import RefactoringsPanel from "$lib/components/RefactoringsPanel.svelte";
 import MatrixPanel from "$lib/components/MatrixPanel.svelte";
 import { git } from "../stores/git.svelte";
 import { shown } from "../stores/shown";
@@ -29,6 +30,7 @@ panels.register({
 });
 panels.register({ id: "history", title: "History", component: HistorySidebar, available: () => git.historyAvailable });
 panels.register({ id: "diff", title: "Diff", component: DiffPanel, available: () => git.diffAvailable });
+panels.register({ id: "refactorings", title: "Refactorings", component: RefactoringsPanel });
 
 /** History | matrix | details, with the diff as a tab beside details. */
 export function defaultLayout(api: DockviewApi): void {
@@ -51,6 +53,13 @@ export function defaultLayout(api: DockviewApi): void {
     id: "diff",
     component: "diff",
     title: "Diff",
+    position: { referencePanel: "details", direction: "within" },
+    inactive: true,
+  });
+  api.addPanel({
+    id: "refactorings",
+    component: "refactorings",
+    title: "Refactorings",
     position: { referencePanel: "details", direction: "within" },
     inactive: true,
   });

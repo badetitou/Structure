@@ -23,6 +23,9 @@
   import ColumnHeaders from "./matrix/ColumnHeaders.svelte";
   import MatrixCell from "./matrix/MatrixCell.svelte";
   import MatrixEdge from "./matrix/MatrixEdge.svelte";
+  import MatrixMove from "./matrix/MatrixMove.svelte";
+  import { viewMoves } from "../../refactorings";
+  import { DEFAULT_LENS } from "../../lens";
 
   // The matrix as a component tree. Everything below is derived from the
   // matrix, the mode and the expanded groups; hover, impact and selection only
@@ -124,6 +127,17 @@
           ...(showHttp ? tiled(vm.httpEdges, "http") : []),
           ...(showRpc ? tiled(vm.rpcEdges, "rpc") : []),
         ] : [],
+  );
+
+  // Moves of the refactorings shown (default lens only: their cells are its ids), in normal mode.
+  const moveTiles = $derived(
+    lay.detailed && !impact.multi && lens.id === DEFAULT_LENS
+      ? viewMoves(impact.current?.refactorings?.moves, vm.cellMap).flatMap((move) => {
+          const from = tileById.get(move.from);
+          const to = tileById.get(move.to);
+          return from && to ? [{ move, from, to }] : [];
+        })
+      : [],
   );
 
   // Hover: adjacency once per view matrix, then one BFS per direction per hovered cell.
@@ -304,7 +318,7 @@
     {onclickcapture}
   >
     <defs>
-      {#each [["a-def", "var(--edge)"], ["a-fwd", "var(--fwd)"], ["a-bwd", "var(--bwd)"], ["a-imp", "var(--edge-impact)"], ["a-http", "var(--edge-http)"], ["a-rpc", "var(--edge-rpc)"]] as [id, color] (id)}
+      {#each [["a-def", "var(--edge)"], ["a-fwd", "var(--fwd)"], ["a-bwd", "var(--bwd)"], ["a-imp", "var(--edge-impact)"], ["a-http", "var(--edge-http)"], ["a-rpc", "var(--edge-rpc)"], ["a-move", "var(--edge-move)"]] as [id, color] (id)}
         <marker {id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
           <path d="M0,0 L10,5 L0,10 z" style:fill={color} />
         </marker>
@@ -359,6 +373,9 @@
             onhover={setHover}
             onselect={(cell) => actions.selectCell(cell)}
           />
+        {/each}
+        {#each moveTiles as m (m.move.key)}
+          <MatrixMove move={m.move} from={m.from} to={m.to} />
         {/each}
         <!-- The selected outline is drawn last so neighbours (dense tiles touch) do not cover it. -->
         {#if selTile}

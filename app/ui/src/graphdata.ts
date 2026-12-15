@@ -84,7 +84,12 @@ export function cellGraphMatrix(matrix: Matrix): GraphProjection {
 
 /** On a symbol graph overlays refer to symbol ids, not to the matrix's quotient cells. */
 export function symbolImpact(impact: Impact): Impact {
-  return { ...impact, changed_cells: impact.changed_symbols, impacted_cells: impact.impacted_symbols };
+  return {
+    ...impact,
+    changed_cells: impact.changed_symbols,
+    impacted_cells: impact.impacted_symbols,
+    ...(impact.refactored_cells && { refactored_cells: [] }),
+  };
 }
 
 /** Use the existing categorical palette, indexed by both matrix coordinates. */

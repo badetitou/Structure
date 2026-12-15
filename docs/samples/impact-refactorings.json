@@ -1,0 +1,193 @@
+{
+  "base": "main",
+  "head": null,
+  "changed_files": [
+    "src/main/java/org/mybatis/jpetstore/mapper/AccountMapper.java"
+  ],
+  "changed_symbols": [
+    "org.mybatis.jpetstore.mapper.AccountMapper"
+  ],
+  "changed_cells": [
+    "persistence:account"
+  ],
+  "impacted_cells": [
+    {
+      "id": "entry:account",
+      "distance": 1
+    },
+    {
+      "id": "entry:order",
+      "distance": 2
+    },
+    {
+      "id": "business:order",
+      "distance": 3
+    }
+  ],
+  "impacted_symbols": [
+    {
+      "id": "org.mybatis.jpetstore.service.AccountService",
+      "distance": 1
+    },
+    {
+      "id": "org.mybatis.jpetstore.web.controllers.AccountController",
+      "distance": 2
+    },
+    {
+      "id": "org.mybatis.jpetstore.web.controllers.OrderController",
+      "distance": 3
+    }
+  ],
+  "refactored_cells": [
+    "business:account",
+    "entry:cart"
+  ],
+  "refactorings": {
+    "base_source": "diff",
+    "scope": "Searched: rename and move-type on Java models, built from the diff (the base was rebuilt from the changed files only).",
+    "steps": [
+      {
+        "id": "s1",
+        "op": [
+          "move-type"
+        ],
+        "confidence": "exact",
+        "approximate": false,
+        "depends_on": [],
+        "behaviour_reason": "",
+        "preserves_behaviour": true,
+        "roles": [
+          {
+            "role": "source",
+            "side": "before",
+            "key": "a.AccountService",
+            "label": "AccountService",
+            "cell": "business:account"
+          },
+          {
+            "role": "target",
+            "side": "after",
+            "key": "b.AccountService",
+            "label": "AccountService",
+            "cell": "business:order"
+          }
+        ],
+        "evidence": [
+          {
+            "kind": "callers_retargeted",
+            "shown": 1,
+            "total": 1
+          },
+          {
+            "kind": "body_similarity",
+            "value": 0.97
+          }
+        ]
+      },
+      {
+        "id": "s2",
+        "op": [
+          "rename",
+          "change-signature"
+        ],
+        "confidence": "likely",
+        "approximate": true,
+        "depends_on": [
+          "s1"
+        ],
+        "preserves_behaviour": false,
+        "behaviour_reason": "The parameter order changed; callers outside the diff may pass them swapped.",
+        "roles": [
+          {
+            "role": "source",
+            "side": "before",
+            "key": "Cart.addItemToTheCartAndRecomputeTheTotalPrice",
+            "label": "Cart.addItemToTheCartAndRecomputeTheTotalPrice",
+            "cell": "entry:cart"
+          },
+          {
+            "role": "target",
+            "side": "after",
+            "key": "Cart.add",
+            "label": "Cart.add",
+            "cell": "entry:cart"
+          }
+        ],
+        "evidence": [
+          {
+            "kind": "callers_retargeted",
+            "shown": 3,
+            "total": 7
+          },
+          {
+            "kind": "name_similarity",
+            "value": 0.41
+          }
+        ]
+      },
+      {
+        "id": "s3",
+        "op": [
+          "rename"
+        ],
+        "confidence": "low",
+        "approximate": false,
+        "depends_on": [],
+        "behaviour_reason": "",
+        "roles": [
+          {
+            "role": "source",
+            "side": "before",
+            "key": "Svc.run",
+            "label": "Svc.run",
+            "cell": "business:account"
+          },
+          {
+            "role": "target",
+            "side": "after",
+            "key": "Svc.execute",
+            "label": "Svc.execute",
+            "cell": "business:account"
+          }
+        ],
+        "evidence": []
+      }
+    ],
+    "steps_total": 5,
+    "moves": [
+      {
+        "step": "s1",
+        "from": "business:account",
+        "to": "business:order",
+        "label": "AccountService"
+      }
+    ],
+    "residual": [
+      {
+        "what": "entities added",
+        "total": 12,
+        "items": [
+          "AccountMapper.findByEmail",
+          "AccountDao",
+          "Audit"
+        ]
+      },
+      {
+        "what": "relations removed",
+        "total": 1,
+        "items": [
+          "Cart \u2192 Account"
+        ]
+      }
+    ],
+    "explained": 9,
+    "total": 22,
+    "not_looked_for": [
+      "extract-method (java): no body model",
+      "rename (typescript): language not analysed"
+    ],
+    "limits": [
+      "Only the first 3 steps are listed."
+    ]
+  }
+}

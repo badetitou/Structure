@@ -145,6 +145,15 @@ describe("aggregateImpact", () => {
     expect([...r.changed]).toEqual(["model:g:0"]);
     expect(r.impacted.get("ui:g:0")).toBe(1);
     expect(r.impacted.get("ui:b")).toBe(2);
+    expect(r.refactored.size).toBe(0);
+  });
+  it("maps refactored cells onto view cells", () => {
+    const v = aggregate(m, columns(tree, new Set()));
+    const impact = {
+      base: "a", head: null, changed_files: [], changed_symbols: [], changed_cells: [], impacted_cells: [],
+      impacted_symbols: [], refactored_cells: ["ui:a1", "ui:a2", "nowhere"],
+    } as Impact;
+    expect([...aggregateImpact(impact, v.cellMap).refactored]).toEqual(["ui:g:0"]);
   });
 });
 

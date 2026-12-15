@@ -15,10 +15,11 @@ async function getJson<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** `?sample=1`: the sample impact + matrix, with symbols answered locally. */
-async function sampleData(): Promise<ViewerData> {
+/** `?sample=1`: the sample impact + matrix, with symbols answered locally; `?sample=refactorings`
+ * uses the impact with refactored cells, moves and steps. */
+async function sampleData(name = "impact"): Promise<ViewerData> {
   const [impact, matrix, all] = await Promise.all([
-    getJson<WireImpact>("/samples/impact.json"),
+    getJson<WireImpact>(`/samples/${name}.json`),
     getJson<WireMatrix>("/samples/matrix.json"),
     getJson<Record<string, CellSymbol[]>>("/samples/cell-symbols.json"),
   ]);
@@ -56,7 +57,10 @@ function say(text: string) {
 
 async function main() {
   say("Waiting for data…");
-  const data = new URLSearchParams(location.search).has("sample") ? await sampleData() : await hostData();
+  const query = new URLSearchParams(location.search);
+  const data = query.has("sample")
+    ? await sampleData(query.get("sample") === "refactorings" ? "impact-refactorings" : "impact")
+    : await hostData();
   setBackend(viewerBackend(data));
   target.textContent = "";
   target.removeAttribute("style");

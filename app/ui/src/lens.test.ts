@@ -62,6 +62,8 @@ describe("lenses", () => {
     expect(withLensCells(imp, cells)).toEqual({ ...imp, ...cells });
     expect(withLensCells(imp, null)).toEqual({ ...imp, changed_cells: [], impacted_cells: [] });
     expect(imp.changed_cells).toEqual(["b:x"]);
+    const r = { ...imp, refactored_cells: ["b:z"] };
+    expect(withLensCells(r, cells).refactored_cells).toEqual([]);
   });
 
   it("name the analyses still shown: the working tree's and the overlays' snapshots", () => {

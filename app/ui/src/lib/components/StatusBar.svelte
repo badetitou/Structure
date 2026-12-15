@@ -63,6 +63,16 @@
       <span class="flex items-center gap-1"
         ><span class="inline-block size-2 border border-(--changed-outline) bg-(--changed)"></span>changed</span
       >
+      {#if impact.current.refactored_cells?.length}
+        <span class="flex items-center gap-1" title="Cells whose changed lines are all explained by detected refactorings"
+          ><span class="inline-block size-2 bg-(--refactored)"></span>refactored</span
+        >
+      {/if}
+      {#if impact.current.refactorings?.moves.length}
+        <span class="flex items-center gap-1" title="A refactoring moved something between two cells"
+          ><span class="inline-block h-0 w-3 border-t-2 border-dashed border-(--edge-move)"></span>move</span
+        >
+      {/if}
       <span class="flex items-center gap-1" title="Impacted cells, by call distance from a change (1 to 5+)">
         <span class="flex">
           <span class="inline-block size-2 bg-(--impact-1)"></span>

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("$lib/components/DetailsPanel.svelte", () => ({ default: {} }));
 vi.mock("$lib/components/DiffPanel.svelte", () => ({ default: {} }));
 vi.mock("$lib/components/HistorySidebar.svelte", () => ({ default: {} }));
+vi.mock("$lib/components/RefactoringsPanel.svelte", () => ({ default: {} }));
 vi.mock("$lib/components/MatrixPanel.svelte", () => ({ default: {} }));
 vi.mock("$lib/components/GraphPanel.svelte", () => ({ default: {} }));
 vi.mock("../stores/shown", () => ({ shown: { matrix: null as unknown } }));

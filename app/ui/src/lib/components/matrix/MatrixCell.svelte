@@ -42,7 +42,7 @@
       : multi
         ? { fill: multi.kind === "multiple" ? MULTIPLE_FILL : DEFAULT_FILL, opacity: multi.kind === "none" ? 0.25 : 1 }
         : impact
-          ? impactCellPaint(cell.id, impact.changed, impact.impacted)
+          ? impactCellPaint(cell.id, impact.changed, impact.impacted, impact.refactored)
           : { fill: DEFAULT_FILL, opacity: 1 },
   );
   // Changed cells also get an outline, so they read apart from impacted ones by more than hue.
