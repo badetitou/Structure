@@ -1,7 +1,7 @@
 //! Pull-request analysis fully in memory, for WebAssembly (no filesystem, git
 //! or SCIP). The pure core is [`analyze_pr`]; [`wasm`] is the thin JS glue.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, bail};
 use structure_classify::classify::{RuleSet, classify};
@@ -11,7 +11,7 @@ use structure_classify::matrix;
 use structure_classify::merge::{MergedClassification, append_graph, merge_layers};
 use structure_git::changes_from_diff;
 use structure_git::impact::{self, FileChange};
-use structure_git::patch::{BaseFile, BaseOverrides, PatchError, base_overrides};
+use structure_git::patch::{BaseFile, BaseOverrides, PatchError, base_overrides, split_changes};
 use structure_ir::ir::{Graph, Language};
 use structure_ir::model::{
     Cell, CellSymbols, Classification, Impact, LanguageReport, LanguageTier, Matrix, Project,
@@ -205,7 +205,7 @@ fn part_refactorings(
     part: &Part,
     base: &Base<'_>,
     unit: Option<&str>,
-) -> anyhow::Result<Refactorings> {
+) -> anyhow::Result<(Refactorings, refactor::Explained)> {
     let base_sources = match base {
         Base::Changes(changes) => part.sources.with_changes(changes)?,
         Base::Files(files) => Sources::new(lang.clone(), files)?,
@@ -213,6 +213,7 @@ fn part_refactorings(
     let base_model = base_sources.model().context("building the base model")?;
     let (base_graph, base_cls) = classified(lang, &base_model, &part.rules)?;
     let report = refactor::detect(&base_model, &part.model)?;
+    let explained = refactor::explained(&report, &base_model, &part.model);
     let before_cell = |key: &str| cell_in(&base_graph, &base_cls, unit, key);
     let after_cell = |key: &str| cell_in(&part.graph, &part.classification, unit, key);
     let before = ProjectSide {
@@ -239,7 +240,71 @@ fn part_refactorings(
             r.scope
         ),
     };
-    Ok(r)
+    Ok((r, explained))
+}
+
+/// Propagation of seeds to the cells they reach (as `structure-highlight`'s).
+type Reach<'a> = &'a dyn Fn(
+    &[String],
+    &structure_ir::highlight::Propagation,
+) -> Result<BTreeMap<String, u32>, String>;
+
+/// Head lines (by file, 0-based) explained by one unit's refactorings: the
+/// exact steps' spans, and the lines of `diff` that only swap the names of a
+/// rename or move. Files under `unit/` in a merged analysis.
+fn explained_lines(
+    diff: &str,
+    explained: &refactor::Explained,
+    unit: Option<&str>,
+    into: &mut BTreeMap<String, BTreeSet<u32>>,
+) {
+    let substituted = structure_git::patch::substituted_lines(diff, &explained.renames);
+    for (file, lines) in explained.lines.iter().chain(&substituted) {
+        let file = match unit {
+            Some(u) => format!("{u}/{file}"),
+            None => file.clone(),
+        };
+        into.entry(file).or_default().extend(lines.iter().copied());
+    }
+}
+
+/// The impact of `changes`, with the lines `explained` by refactorings taken
+/// out of the changed seeds; the cells only those lines touch are
+/// `refactored_cells`. `line_count` gives a file's length (a change without
+/// lines covers the whole file).
+#[allow(clippy::too_many_arguments)]
+fn impact_without_refactorings(
+    graph: &Graph,
+    cls: &Classification,
+    changes: &[FileChange],
+    explained: &BTreeMap<String, BTreeSet<u32>>,
+    line_count: &dyn Fn(&str) -> Option<u32>,
+    base: &str,
+    head: &str,
+    reach: Reach<'_>,
+) -> Impact {
+    let (kept, covered) = split_changes(changes, explained, line_count);
+    let mut impact = impact::compute(graph, cls, &kept, base, Some(head), reach);
+    if !covered.is_empty() {
+        let none = |_: &[String], _: &structure_ir::highlight::Propagation| Ok(BTreeMap::new());
+        let touched = impact::compute(graph, cls, &covered, base, Some(head), &none);
+        impact.refactored_cells = touched
+            .changed_cells
+            .into_iter()
+            .filter(|c| !impact.changed_cells.contains(c))
+            .collect();
+    }
+    let mut files: Vec<String> = changes.iter().map(|c| c.file.clone()).collect();
+    files.sort();
+    files.dedup();
+    impact.changed_files = files;
+    impact
+}
+
+/// Number of lines of the file `path` among `files`.
+fn line_count(files: &[(String, String)], path: &str) -> Option<u32> {
+    let (_, content) = files.iter().find(|(p, _)| p == path)?;
+    u32::try_from(content.lines().count()).ok()
 }
 
 /// The propagation of an impact over the models of the PR: one entry per
@@ -310,10 +375,14 @@ pub fn analyze_pr(
             }
         },
     };
+    let mut explained_by_unit: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
     let mut refactorings_of = |lang: &Language, part: &Part, unit: Option<&str>| {
         let base = base_side.as_ref()?;
         match part_refactorings(lang, part, base, unit) {
-            Ok(r) => Some(r),
+            Ok((r, explained)) => {
+                explained_lines(diff, &explained, unit, &mut explained_by_unit);
+                Some(r)
+            }
             Err(e) => {
                 let unit = unit.map_or_else(String::new, |u| format!(" ({u})"));
                 refactor_warnings.push(format!("refactorings not detected{unit}: {e:#}"));
@@ -325,12 +394,14 @@ pub fn analyze_pr(
         let part = analyze_language(lang, project, files)?;
         let refactorings = refactorings_of(lang, &part, None);
         let models = vec![(String::new(), part.model)];
-        let mut impact = impact::compute(
+        let mut impact = impact_without_refactorings(
             &part.graph,
             &part.classification,
             &changes,
+            &explained_by_unit,
+            &|file: &str| line_count(files, file),
             base,
-            Some(head),
+            head,
             &reach_over(&models, &part.graph, &part.classification),
         );
         impact.warnings = part.warnings;
@@ -400,12 +471,19 @@ pub fn analyze_pr(
             })
         })
         .collect();
-    let mut impact = impact::compute(
+    let mut impact = impact_without_refactorings(
         &graph,
         &classification,
         &unit_changes,
+        &explained_by_unit,
+        &|file: &str| {
+            let rel = names
+                .iter()
+                .find_map(|n| file.strip_prefix(n.as_str())?.strip_prefix('/'))?;
+            line_count(files, rel)
+        },
         base,
-        Some(head),
+        head,
         &reach_over(&models, &graph, &classification),
     );
     let mut changed: Vec<String> = changes.into_iter().map(|c| c.file).collect();
@@ -653,8 +731,8 @@ mod tests {
         assert!(m.cells.iter().any(|c| c.id == java_cell));
     }
 
-    /// A unified diff turning `base` into `head`: one whole-file hunk per
-    /// changed file, new and deleted files with their modes.
+    /// A unified diff turning `base` into `head`: one hunk without context
+    /// per changed file, new and deleted files with their modes.
     fn diff_between(base: &[(String, String)], head: &[(String, String)]) -> String {
         let lines = |c: &str| c.lines().map(str::to_string).collect::<Vec<_>>();
         let mut out = String::new();
@@ -678,18 +756,28 @@ mod tests {
                 Some(_) => out.push_str(&format!("+++ b/{p}\n")),
             }
             let (o, n) = (old.unwrap_or_default(), new.unwrap_or_default());
-            let start = |v: &Vec<String>| usize::from(!v.is_empty());
+            // One hunk without context: the lines between the common prefix
+            // and suffix, as `git diff -U0` would.
+            let pre = o.iter().zip(&n).take_while(|(a, b)| a == b).count();
+            let suf = o[pre..]
+                .iter()
+                .rev()
+                .zip(n[pre..].iter().rev())
+                .take_while(|(a, b)| a == b)
+                .count();
+            let (o, n) = (&o[pre..o.len() - suf], &n[pre..n.len() - suf]);
+            let start = |v: &[String]| if v.is_empty() { pre } else { pre + 1 };
             out.push_str(&format!(
                 "@@ -{},{} +{},{} @@\n",
-                start(&o),
+                start(o),
                 o.len(),
-                start(&n),
+                start(n),
                 n.len()
             ));
-            for l in &o {
+            for l in o {
                 out.push_str(&format!("-{l}\n"));
             }
-            for l in &n {
+            for l in n {
                 out.push_str(&format!("+{l}\n"));
             }
         }
@@ -739,6 +827,42 @@ mod tests {
         assert!(rename.roles.iter().all(|r| r.cell.is_some()));
         assert!(r.moves.is_empty());
         assert!(a.impact.warnings.is_empty(), "{:?}", a.impact.warnings);
+        // The caller only swapped the name: its cell is refactored, not changed.
+        let ctl = cell_named(&a, "com/acme/web/Ctl#");
+        let svc = cell_named(&a, "com/acme/order/Svc#");
+        assert_ne!(ctl, svc);
+        assert!(
+            a.impact.changed_cells.is_empty(),
+            "{:?}",
+            a.impact.changed_cells
+        );
+        assert_eq!(a.impact.refactored_cells, {
+            let mut v = vec![ctl, svc];
+            v.sort();
+            v
+        });
+        assert!(a.impact.impacted_cells.is_empty());
+        assert_eq!(a.impact.changed_files.len(), 2);
+    }
+
+    #[test]
+    fn a_caller_that_changed_more_than_the_name_stays_changed() {
+        let ctl2 = |m: &str, n: u32| {
+            f(
+                "src/main/java/com/acme/web/Ctl.java",
+                &format!(
+                    "package com.acme.web;\nimport com.acme.order.Svc;\n@RestController\npublic class Ctl {{\n    private Svc svc;\n    public int get() {{\n        return svc.{m}() + {n};\n    }}\n}}\n"
+                ),
+            )
+        };
+        let base = vec![java_svc("com.acme.order", "run"), ctl2("run", 1)];
+        let head = vec![java_svc("com.acme.order", "execute"), ctl2("execute", 2)];
+        let diff = diff_between(&base, &head);
+        let a = analyze_pr(&head, &diff, "demo", "b", "h", BaseInput::FromDiff).unwrap();
+        let ctl = cell_named(&a, "com/acme/web/Ctl#");
+        let svc = cell_named(&a, "com/acme/order/Svc#");
+        assert_eq!(a.impact.changed_cells, [ctl]);
+        assert_eq!(a.impact.refactored_cells, [svc]);
     }
 
     #[test]
@@ -758,6 +882,13 @@ mod tests {
         assert!(m.from.ends_with(":account"), "{}", m.from);
         assert!(m.to.ends_with(":order"), "{}", m.to);
         assert_eq!(cell_named(&a, "com/acme/order/Svc#"), m.to);
+        // The moved file is wholly explained by exact steps.
+        assert!(
+            a.impact.changed_cells.is_empty(),
+            "{:?}",
+            a.impact.changed_cells
+        );
+        assert_eq!(a.impact.refactored_cells, std::slice::from_ref(&m.to));
     }
 
     #[test]

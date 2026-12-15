@@ -4,7 +4,12 @@ import type { ImpactedSymbol } from "./ImpactedSymbol";
 import type { Matrix } from "./Matrix";
 import type { Refactorings } from "./Refactorings";
 
-export type Impact = { base: string, head: string | null, changed_files: Array<string>, changed_symbols: Array<string>, changed_cells: Array<string>, impacted_cells: Array<ImpactedCell>, impacted_symbols: Array<ImpactedSymbol>, warnings?: Array<string>, 
+export type Impact = { base: string, head: string | null, changed_files: Array<string>, changed_symbols: Array<string>, changed_cells: Array<string>, impacted_cells: Array<ImpactedCell>, impacted_symbols: Array<ImpactedSymbol>, 
+/**
+ * Cells whose changed lines are all explained by detected refactorings
+ * (a rename's call sites, a moved class): not in `changed_cells`.
+ */
+refactored_cells?: Array<string>, warnings?: Array<string>, 
 /**
  * Matrix of the analysed snapshot; set only when `head` was analysed in
  * its own checkout, so the UI can show the cells that exist at that commit.

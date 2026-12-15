@@ -269,6 +269,75 @@ pub fn project(
     }
 }
 
+/// What a report explains on the head side, for the impact: the lines
+/// (0-based, by file) inside the spans of `exact` steps, and the
+/// `(old, new)` names of the renames and moves of confidence `likely` or
+/// more (a changed line that only swaps them is explained by the step).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Explained {
+    pub lines: BTreeMap<String, BTreeSet<u32>>,
+    pub renames: Vec<(String, String)>,
+}
+
+/// Names of the namespaces enclosing `e`, outermost first, joined by `.`.
+fn qualifier(e: model_core::EntityRef<'_>) -> String {
+    let mut names: Vec<String> = e
+        .ancestors()
+        .filter(|a| a.kind() == model_core::EntityKind::Namespace)
+        .map(|a| a.name().replace('/', "."))
+        .collect();
+    names.reverse();
+    names.join(".")
+}
+
+/// The head-side explanation of `report` (see [`Explained`]).
+pub fn explained(report: &Report, before: &Model, after: &Model) -> Explained {
+    let mut out = Explained::default();
+    for (file, spans) in &report.spans {
+        for &(s, e) in &spans.after {
+            out.lines.entry(file.clone()).or_default().extend(s..=e);
+        }
+    }
+    let mut renames = BTreeSet::new();
+    for step in &report.steps {
+        // Renames and moves only: in extract/inline steps source and target
+        // are different entities, and a move-file's names are file names.
+        let renaming = step
+            .op
+            .iter()
+            .any(|o| o.as_str() == "rename" || MOVES.contains(&o.as_str()));
+        if !renaming || step.confidence < OpConfidence::Likely {
+            continue;
+        }
+        let role = |name: &str, side: OpSide| {
+            step.roles
+                .iter()
+                .find(|r| r.name == name && r.side == side)
+                .map(|r| r.key.as_str())
+        };
+        let (Some(src), Some(dst)) = (
+            role("source", OpSide::Before).and_then(|k| before.by_key(k)),
+            role("target", OpSide::After).and_then(|k| after.by_key(k)),
+        ) else {
+            continue;
+        };
+        let mut add = |o: String, n: String| {
+            if !o.is_empty() && !n.is_empty() && o != n {
+                renames.insert((o, n));
+            }
+        };
+        add(src.name().to_string(), dst.name().to_string());
+        if src.kind().is_type() || src.kind() == model_core::EntityKind::Namespace {
+            add(qualifier(src), qualifier(dst));
+        } else if let (Some(a), Some(b)) = (src.parent(), dst.parent()) {
+            // A member moved to another owner: `A.m()` became `B.m()`.
+            add(a.name().to_string(), b.name().to_string());
+        }
+    }
+    out.renames = renames.into_iter().collect();
+    out
+}
+
 /// Merges the refactorings of several analysis units (already prefixed):
 /// lists concatenated, counts summed, residual groups merged by kind,
 /// `not_looked_for` and `limits` deduplicated. `None` for no unit.
